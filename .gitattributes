@@ -1,0 +1,4 @@
+* text=auto eol=lf
+
+# 開發歷史，保留原本的換行
+"project/version 3/**" -text
