@@ -57,6 +57,10 @@ jobs:
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           python3 src/utils/build_wasm.py
 
+      # web 測試拿原生引擎的走法與 WASM 比對
+      - name: Build native engine
+        run: python3 src/utils/build.py
+
       - name: Install web deps
         working-directory: web
         run: npm ci
