@@ -1,0 +1,13 @@
+{
+  "description": "AI 找不到合法位置時算和局，引擎出錯時中止對局",
+  "board_max": 15,
+  "steps": [
+    {"op": "choose_role", "player": 1, "expect": {"phase": "player", "round": 1, "chances": 3, "moves": [], "notice": "第一手請落子在正中心位置", "can_undo": false, "can_restart": true}},
+    {"op": "click", "x": 7, "y": 7, "expect": {"phase": "ai", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "can_restart": false}},
+    {"op": "ai_move", "move": [-1, -1], "expect": {"phase": "over", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI 無合法走法，和局!", "can_undo": true, "can_restart": true}},
+    {"op": "restart", "expect": {"phase": "role", "round": 1, "chances": 3, "moves": [], "notice": "重新開始遊戲", "can_undo": false, "can_restart": true}},
+    {"op": "choose_role", "player": 1, "expect": {"phase": "player", "round": 1, "chances": 3, "moves": [], "notice": "第一手請落子在正中心位置", "can_undo": false, "can_restart": true}},
+    {"op": "click", "x": 7, "y": 7, "expect": {"phase": "ai", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "can_restart": false}},
+    {"op": "ai_move", "move": null, "expect": {"phase": "over", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI 無法下棋，遊戲中止", "can_undo": true, "can_restart": true}}
+  ]
+}
