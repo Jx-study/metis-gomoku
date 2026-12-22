@@ -1,8 +1,9 @@
 // 主執行緒端的引擎介面，方法與 Python 的 Engine 一一對應
 // C 呼叫全在 Worker 內依序執行，搜索中送來的請求排在搜索之後
 
-export type Board = readonly (readonly number[])[]   // board[y][x]，黑 = 1、白 = 2
-export type Point = readonly [x: number, y: number]
+import type { Board, Point } from './state'
+
+export type { Board, Point }
 
 export type EngineRequest =
   | { type: 'reset' }
@@ -19,28 +20,36 @@ export type WorkerMessage =
 
 type Pending = { resolve: (value: unknown) => void; reject: (reason: Error) => void }
 
+function spawnWorker(): Worker {
+  return new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' })
+}
+
 export class Engine {
   readonly boardMax: number
-  private readonly worker: Worker
+  private worker: Worker | null = null   // 出錯後為 null，下次請求時重建
+  private closed = false
   private readonly pending = new Map<number, Pending>()
   private nextId = 0
 
   private constructor(worker: Worker, boardMax: number) {
-    this.worker = worker
     this.boardMax = boardMax
-    worker.onmessage = (e: MessageEvent<WorkerMessage>) => this.settle(e.data)
+    this.attach(worker)
   }
 
   // 等 WASM 載入完成才回傳，BOARD_MAX 由 getBoardMax() 讀出
   static create(): Promise<Engine> {
-    const worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' })
+    const worker = spawnWorker()
     return new Promise((resolve, reject) => {
+      const fail = (message: string) => {
+        worker.terminate()
+        reject(new Error(message))
+      }
       worker.onmessage = (e: MessageEvent<WorkerMessage>) => {
         const msg = e.data
         if (msg.type === 'ready') resolve(new Engine(worker, msg.boardMax))
-        else if (msg.type === 'loadError') reject(new Error(msg.message))
+        else if (msg.type === 'loadError') fail(msg.message)
       }
-      worker.onerror = (e) => reject(new Error(e.message || 'engine worker 載入失敗'))
+      worker.onerror = (e) => fail(e.message || 'engine worker 載入失敗')
     })
   }
 
@@ -68,25 +77,51 @@ export class Engine {
   }
 
   terminate(): void {
-    this.worker.terminate()
-    for (const p of this.pending.values()) p.reject(new Error('engine 已終止'))
+    this.closed = true
+    this.discard('engine 已終止')
+  }
+
+  private attach(worker: Worker): void {
+    this.worker = worker
+    worker.onmessage = (e: MessageEvent<WorkerMessage>) => this.settle(e.data)
+    worker.onerror = (e) => this.discard(e.message || 'engine worker 錯誤')
+  }
+
+  // C 呼叫中途失敗會留下不一致的全域狀態，整個 Worker 丟棄不再沿用
+  private discard(message: string): void {
+    this.worker?.terminate()
+    this.worker = null
+    const pending = [...this.pending.values()]
     this.pending.clear()
+    for (const p of pending) p.reject(new Error(message))
+  }
+
+  // 新 Worker 的 Zobrist 表是空的，其他請求之前必須先 reset
+  private respawn(): Worker {
+    const worker = spawnWorker()
+    this.attach(worker)
+    const request: EngineRequest = { type: 'reset' }
+    worker.postMessage({ id: this.nextId++, request })
+    return worker
   }
 
   private call<T>(request: EngineRequest): Promise<T> {
+    if (this.closed) return Promise.reject(new Error('engine 已終止'))
+    const worker = this.worker ?? this.respawn()
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject })
-      this.worker.postMessage({ id, request })
+      worker.postMessage({ id, request })
     })
   }
 
   private settle(msg: WorkerMessage): void {
-    if (msg.type === 'ready' || msg.type === 'loadError') return
-    const p = this.pending.get(msg.id)
-    if (!p) return
+    if (msg.type === 'ready') return
+    if (msg.type !== 'result') {
+      this.discard(msg.message)
+      return
+    }
+    this.pending.get(msg.id)?.resolve(msg.value)
     this.pending.delete(msg.id)
-    if (msg.type === 'error') p.reject(new Error(msg.message))
-    else p.resolve(msg.value)
   }
 }
