@@ -92,6 +92,13 @@ export class GameController {
     return this.phase !== Phase.AI
   }
 
+  // 可以顯示落子預覽的格子；點其他格子仍會送進 click，由它判定犯規
+  canPlace(x: number, y: number): boolean {
+    return this.phase === Phase.PLAYER && !this.showRules
+      && this.state.isEmpty(x, y) && !this.state.violatesOpeningRule(x, y)
+      && !this.forbidden.some(([fx, fy]) => fx === x && fy === y)
+  }
+
   // 給 React 的 useSyncExternalStore：每個操作結束後通知一次
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)

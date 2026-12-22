@@ -1,38 +1,43 @@
-import { useEffect, useRef, useState } from 'react'
-import { Engine, type Board, type Point } from './game/engine'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Board } from './components/Board'
+import { RoleSelect } from './components/RoleSelect'
+import { RulesDialog } from './components/RulesDialog'
+import { Status } from './components/Status'
+import { GameController, Phase } from './game/controller'
+import { Engine } from './game/engine'
+import type { Point } from './game/state'
 
-// 暫時的驗證頁：quiet-8 局面跑 aiMove，旁邊的計數器確認搜索中主執行緒沒有凍結
+function Game({ ctl }: { ctl: GameController }) {
+  useSyncExternalStore(ctl.subscribe, ctl.getVersion)
+  const [picked, setPicked] = useState<{ cell: Point; round: number } | null>(null)
 
-// 同 _bench/lib/positions.py 的 QUIET_OFFSETS["quiet-8"]，(dx, dy, player) 對中心的偏移
-const QUIET_8: readonly (readonly [number, number, number])[] = [
-  [0, 0, 1], [1, 1, 2], [-2, 1, 1], [2, -1, 2],
-  [-1, 3, 1], [3, -2, 2], [-3, -2, 1], [1, 4, 2],
-]
+  // 換手、悔棋或重玩後，先前選到的格子作廢
+  const pending = picked && ctl.phase === Phase.PLAYER && picked.round === ctl.roundCounter ? picked.cell : null
 
-function quiet8Board(boardMax: number): Board {
-  const c = Math.floor(boardMax / 2)
-  const board = Array.from({ length: boardMax }, () => new Array<number>(boardMax).fill(0))
-  for (const [dx, dy, p] of QUIET_8) board[c + dy][c + dx] = p
-  return board
-}
-
-function FrameCounter() {
-  const [frames, setFrames] = useState(0)
-  useEffect(() => {
-    let handle = requestAnimationFrame(function tick() {
-      setFrames((n) => n + 1)
-      handle = requestAnimationFrame(tick)
-    })
-    return () => cancelAnimationFrame(handle)
-  }, [])
-  return <p>畫面更新：<span data-testid="frames">{frames}</span></p>
+  return (
+    <main className="game">
+      <Status ctl={ctl} hint={pending && '再點一次同一格落子'} />
+      <div className="board">
+        <Board
+          ctl={ctl}
+          pending={pending}
+          onPending={(cell) => setPicked(cell && { cell, round: ctl.roundCounter })}
+        />
+        {ctl.phase === Phase.ROLE_SELECT && <RoleSelect ctl={ctl} />}
+      </div>
+      <div className="actions">
+        <button type="button" className="action" disabled={!ctl.canRestart} onClick={() => void ctl.restart()}>重玩</button>
+        <button type="button" className="action" disabled={!ctl.canUndo} onClick={() => void ctl.undo()}>悔棋</button>
+        <button type="button" className="action" onClick={() => void ctl.toggleRules()}>規則</button>
+      </div>
+      <RulesDialog open={ctl.showRules} onClose={() => void ctl.toggleRules()} />
+    </main>
+  )
 }
 
 export default function App() {
-  const engineRef = useRef<Engine | null>(null)
-  const [boardMax, setBoardMax] = useState<number | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState('')
+  const [ctl, setCtl] = useState<GameController | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let engine: Engine | null = null
@@ -41,44 +46,19 @@ export default function App() {
       (e) => {
         if (cancelled) return e.terminate()
         engine = e
-        engineRef.current = e
-        setBoardMax(e.boardMax)
-        console.log('getBoardMax()', e.boardMax)
+        setCtl(new GameController(e, e.boardMax))
       },
-      (err: Error) => setResult(`引擎載入失敗：${err.message}`),
+      (err: Error) => {
+        console.error('Engine.create:', err)
+        if (!cancelled) setError('引擎載入失敗，請重新整理頁面')
+      },
     )
     return () => {
       cancelled = true
       engine?.terminate()
-      engineRef.current = null
     }
   }, [])
 
-  async function runQuiet8() {
-    const engine = engineRef.current
-    if (!engine) return
-    setBusy(true)
-    setResult('搜索中…')
-    try {
-      await engine.reset()
-      const start = performance.now()
-      const [x, y]: Point = await engine.aiMove(quiet8Board(engine.boardMax), 1, 9)
-      const ms = Math.round(performance.now() - start)
-      setResult(`(${x}, ${y})，${ms} ms`)
-    } catch (err) {
-      setResult(`失敗：${(err as Error).message}`)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <main>
-      <h1>引擎驗證</h1>
-      <p>BOARD_MAX：{boardMax ?? '載入中'}</p>
-      <button onClick={runQuiet8} disabled={boardMax === null || busy}>quiet-8 aiMove</button>
-      <p>結果：<span data-testid="result">{result}</span></p>
-      <FrameCounter />
-    </main>
-  )
+  if (ctl) return <Game ctl={ctl} />
+  return <p className="loading" role="status">{error ?? '載入中...'}</p>
 }

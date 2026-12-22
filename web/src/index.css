@@ -1,11 +1,394 @@
+@font-face {
+  font-family: 'Noto Sans TC Subset';
+  src: url('../../src/assets/fonts/NotoSansTC-Subset.ttf') format('truetype');
+  font-display: swap;
+}
+
 :root {
-  --bg: #f4efe6;
-  --fg: #2b2b2b;
+  --page: #e1e5d8;
+  --ink: #20251f;
+  --ink-soft: #565e52;
+  --wood: #deb887;
+  --wood-line: #5a3c1e;
+  --vermilion: #c4302b;
+  --gap: 12px;
+  --board: min(100vw - 2 * var(--gap), 100dvh - 236px);
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--fg);
-  font-family: system-ui, sans-serif;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.5 'Noto Sans TC Subset', 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC', sans-serif;
+  font-synthesis: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.loading {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  margin: 0;
+}
+
+/* 版面：手機單欄，寬螢幕棋盤在左 */
+
+.game {
+  display: grid;
+  grid-template-columns: var(--board);
+  grid-template-areas: 'status' 'board' 'actions';
+  justify-content: center;
+  align-content: center;
+  gap: var(--gap);
+  min-height: 100dvh;
+  padding: var(--gap);
+}
+
+.status { grid-area: status; }
+.board { grid-area: board; }
+.actions { grid-area: actions; }
+
+/* 狀態 */
+
+.notice {
+  margin: 0 0 8px;
+  font-size: 17px;
+  line-height: 1.4;
+}
+
+.players {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.players li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 3px solid transparent;
+}
+
+.players li.active {
+  border-color: var(--ink);
+}
+
+.players .stone {
+  width: 20px;
+  height: 20px;
+}
+
+.clock {
+  margin-left: auto;
+}
+
+.clock,
+.turn {
+  font-variant-numeric: tabular-nums;
+}
+
+.turn {
+  display: flex;
+  justify-content: space-between;
+  margin: 6px 0 0;
+  color: var(--ink-soft);
+}
+
+/* 棋盤 */
+
+.board {
+  position: relative;
+}
+
+.frame {
+  aspect-ratio: 1;
+  padding: 1.2%;
+  border-radius: 4px;
+  background: var(--wood);
+  box-shadow: 0 3px 0 #a97f4d;
+}
+
+.surface {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  container-type: inline-size;
+}
+
+.lines,
+.win {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.lines path {
+  fill: none;
+  stroke: var(--wood-line);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.lines circle {
+  fill: var(--wood-line);
+}
+
+.win line {
+  stroke: var(--vermilion);
+  stroke-width: 0.1;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  animation: draw 400ms ease-out;
+}
+
+@keyframes draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+.cells {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: repeat(var(--n), 1fr) / repeat(var(--n), 1fr);
+}
+
+.cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.cell:focus-visible {
+  z-index: 1;
+  outline-offset: -2px;
+}
+
+/* 觸控選到的格子，圈比格子大才不會被手指遮住 */
+.cell.pending::before {
+  content: '';
+  position: absolute;
+  inset: -35%;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.stone {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.stone.black,
+.role.black {
+  background: radial-gradient(circle at 35% 30%, #5c5c5c, #0f0f0f 65%);
+  color: #fff;
+}
+
+.stone.white,
+.role.white {
+  background: radial-gradient(circle at 35% 30%, #fff 30%, #cfcfcb);
+  box-shadow: inset 0 0 0 1px #3c2d1e80;
+  color: #111;
+}
+
+.cell .stone {
+  width: 92%;
+  height: 92%;
+  font-size: calc(100cqw / var(--n) * 0.44);
+  line-height: 1;
+}
+
+.cell .stone.last {
+  outline: 2px solid var(--vermilion);
+  animation: place 140ms ease-out;
+}
+
+@keyframes place {
+  from { transform: scale(1.18); }
+}
+
+.cell .stone.ghost {
+  opacity: 0.45;
+}
+
+.forbidden {
+  position: absolute;
+  width: 46%;
+  height: 46%;
+  background:
+    linear-gradient(45deg, transparent calc(50% - 1px), #4a4a4a 0 calc(50% + 1px), transparent 0),
+    linear-gradient(-45deg, transparent calc(50% - 1px), #4a4a4a 0 calc(50% + 1px), transparent 0);
+}
+
+/* 選角色：兩顆大棋子直接放在棋盤上 */
+
+.roles {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8%;
+  border-radius: 4px;
+  background: #deb887cc;
+}
+
+.role {
+  display: grid;
+  align-content: center;
+  width: 32%;
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.role-main {
+  font-size: 24px;
+  line-height: 1.3;
+}
+
+/* 按鈕 */
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--gap);
+}
+
+.action {
+  min-height: 48px;
+  padding: 0 20px;
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.action:disabled {
+  border-color: #20251f40;
+  color: #20251f73;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .action:enabled:hover {
+    background: var(--ink);
+    color: var(--page);
+  }
+}
+
+/* 規則 */
+
+.rules {
+  width: min(640px, 100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 20px;
+  border: 0;
+  border-radius: 4px;
+  background: #f7f8f3;
+  color: var(--ink);
+}
+
+.rules[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 16px;
+}
+
+.rules::backdrop {
+  background: #20251f99;
+}
+
+.rules h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 400;
+}
+
+.rules-text {
+  overflow-y: auto;
+}
+
+.rules-text p {
+  margin: 0 0 8px;
+}
+
+.rules-text hr {
+  margin: 0 0 12px;
+  border: 0;
+}
+
+.rules-text a {
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 560px) and (min-aspect-ratio: 1) {
+  :root {
+    --side: 220px;
+    --board: min(100dvh - 2 * var(--gap), 100vw - var(--side) - 3 * var(--gap), 860px);
+  }
+
+  .game {
+    grid-template: 'board status' 1fr 'board actions' auto / var(--board) var(--side);
+  }
+
+  .players {
+    grid-template-columns: 1fr;
+  }
+
+  .action {
+    padding: 0 8px;
+  }
+}
+
+@media (min-width: 860px) and (min-height: 560px) and (min-aspect-ratio: 1) {
+  :root {
+    --gap: 24px;
+    --side: 280px;
+  }
+
+  .notice {
+    min-height: 2.8em;
+    margin-bottom: 20px;
+    font-size: 26px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .win line,
+  .cell .stone.last {
+    animation: none;
+  }
 }
