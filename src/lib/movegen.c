@@ -82,6 +82,8 @@ void sortMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int min
     // 併入五連與長連：根節點不經 checkWin，盤上已成五時 endGame 仍須掃
     bool selfCanFive = (my_now[4] + my_now[5] + my_now[8] + my_now[10] + my_now[12] + my_now[15]) > 0;
     bool oppCanFive  = (op_now[4] + op_now[5] + op_now[8] + op_now[10] + op_now[12] + op_now[15]) > 0;
+    // 白棋填空成長連也獲勝，但這種威脅沒有「四」棋型碼，黑棋一律掃描
+    if (player == 1) oppCanFive = true;
 
     // 最高優先級：檢查是否有立即獲勝的棋路
     int bestX = -1, bestY = -1;
