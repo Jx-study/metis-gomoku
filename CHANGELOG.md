@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.2.1](https://github.com/Jx-study/metis-gomoku/compare/v1.2.0...v1.2.1) (2026-12-23)
+
+
+### Features
+
+* add web scaffold and WASM engine worker ([98a1d2a](https://github.com/Jx-study/metis-gomoku/commit/98a1d2acae68e957d8ad2b55a91899f3b17af03e))
+* **GameController:** replace foul penalties with placement hints ([ae60ce1](https://github.com/Jx-study/metis-gomoku/commit/ae60ce109dd9d04fd550ef58363ee9f780b633bc))
+* **gomoku_ui:** restyle the board to match the web version ([2d9c2de](https://github.com/Jx-study/metis-gomoku/commit/2d9c2de1e90f4f3d93213655cfb96e8a0997951e))
+* **styles:** enhance responsive design with CSS variables and improved spacing ([5ee89ca](https://github.com/Jx-study/metis-gomoku/commit/5ee89ca21cb590441a307f518ff208049239da97))
+* **web:** add browser version on GitHub Pages ([fd4c4d2](https://github.com/Jx-study/metis-gomoku/commit/fd4c4d2dbfa01026c017289817e5d25c812a0f08))
+* **web:** add the playable board UI ([89c4ef6](https://github.com/Jx-study/metis-gomoku/commit/89c4ef67143af80ecd9b67e64131ea92d0a89e16))
+* **web:** port game flow to TypeScript and handle engine failures ([95c8e01](https://github.com/Jx-study/metis-gomoku/commit/95c8e01671ae1c6c404589f8c491144619703785))
+* **web:** redesign the game screen and replace foul penalties with placement hints ([5234bfe](https://github.com/Jx-study/metis-gomoku/commit/5234bfea8997ecc4e9c67c082b6901ca7cc61627))
+* **web:** redesign the game screen in a warm wood theme ([8800406](https://github.com/Jx-study/metis-gomoku/commit/8800406fa9a8368139752ce28a842490ae39020c))
+
+
+### Miscellaneous
+
+* **release:** set next version to 1.2.1 ([fa3af82](https://github.com/Jx-study/metis-gomoku/commit/fa3af826abda2ff1870a94c6e4fb835a8e073e0f))
+
 ## [1.2.0](https://github.com/Jx-study/metis-gomoku/compare/v1.1.1...v1.2.0) (2026-10-24)
 
 
