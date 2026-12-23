@@ -4,9 +4,11 @@ import { BLACK, WHITE } from '../game/state'
 
 const TICK_MS = 100
 
+// AI 一手常不到 0.1 秒，只顯示整秒會一直是 0
 function formatClock(seconds: number): string {
-  const s = Math.floor(seconds)
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+  const cs = Math.floor(seconds * 100)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(Math.floor(cs / 6000))}:${pad(Math.floor(cs / 100) % 60)}.${pad(cs % 100)}`
 }
 
 function turnText(ctl: GameController): string {
