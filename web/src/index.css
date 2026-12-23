@@ -5,14 +5,21 @@
 }
 
 :root {
-  --page: #e1e5d8;
-  --ink: #20251f;
-  --ink-soft: #565e52;
-  --wood: #deb887;
+  --page: #f0dcb4;
+  --surface: #fbf1dc;
+  --walnut: #4a2d19;
+  --ink: #2e1c0f;
+  --ink-soft: #6b482a;
+  --edge: #a77c49;
+  --wood: #e0b478;
+  --wood-side: #a8743c;
   --wood-line: #5a3c1e;
-  --vermilion: #c4302b;
+  --vermilion: #a31f18;
+  --shadow: 74 45 25;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='720' height='720'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.12 .0025' numOctaves='3' seed='8'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .27 0 0 0 0 .08 1.1 0 0 0 -.42'/%3E%3C/filter%3E%3Crect width='720' height='720' filter='url(%23g)'/%3E%3C/svg%3E");
   --gap: 12px;
-  --board: min(100vw - 2 * var(--gap), 100dvh - 236px);
+  --board: min(100vw - 2 * var(--gap), 100dvh - 246px, 80dvh, 720px);
+  --role: calc(var(--board) * 0.3);
 }
 
 * {
@@ -25,6 +32,11 @@ body {
   color: var(--ink);
   font: 16px/1.5 'Noto Sans TC Subset', 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC', sans-serif;
   font-synthesis: none;
+}
+
+::selection {
+  background: var(--walnut);
+  color: var(--surface);
 }
 
 button {
@@ -46,35 +58,106 @@ button {
   margin: 0;
 }
 
-/* 版面：手機單欄，寬螢幕棋盤在左 */
+/* 版面：直向單欄，橫向棋盤在左；header 在矮的橫向畫面併入側欄 */
 
 .game {
   display: grid;
-  grid-template-columns: var(--board);
-  grid-template-areas: 'status' 'board' 'actions';
+  grid-template: 'top' auto '.' 1fr 'status' auto 'board' auto 'actions' auto '.' 1fr / var(--board);
   justify-content: center;
-  align-content: center;
-  gap: var(--gap);
+  gap: 8px;
   min-height: 100dvh;
-  padding: var(--gap);
+  padding: 0 var(--gap) var(--gap);
 }
 
+.game > main {
+  display: contents;
+}
+
+.top { grid-area: top; }
 .status { grid-area: status; }
-.board { grid-area: board; }
-.actions { grid-area: actions; }
+.board { grid-area: board; align-self: start; }
+.actions { grid-area: actions; align-self: start; }
+
+/* 標題列：底色以陰影延伸到畫面兩側，不會產生捲軸 */
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  background: var(--walnut);
+  box-shadow: 0 0 0 100vmax var(--walnut);
+  clip-path: inset(0 -100vmax);
+  color: var(--surface);
+  white-space: nowrap;
+}
+
+.top .logo {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+
+/* logo 尚未設計，沒有內容時不佔位置 */
+.top .logo:empty {
+  display: none;
+}
+
+.top h1 {
+  margin: 0 auto 0 0;
+  font-size: 20px;
+  font-weight: 400;
+}
+
+.top nav {
+  display: flex;
+  margin-right: -12px;
+}
+
+.top nav > * {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 140ms ease-out;
+}
+
+.top svg {
+  fill: currentColor;
+}
+
+/* 窄畫面只留圖示 */
+.top a span {
+  display: none;
+}
+
+.top :focus-visible {
+  outline-color: currentColor;
+  outline-offset: -4px;
+}
 
 /* 狀態 */
 
 .notice {
-  margin: 0 0 8px;
-  font-size: 17px;
-  line-height: 1.4;
+  margin: 0 0 6px;
+  font-size: 18px;
+  line-height: 1.35;
+  text-wrap: balance;
 }
 
 .players {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--gap);
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -83,18 +166,29 @@ button {
 .players li {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-bottom: 4px;
-  border-bottom: 3px solid transparent;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: rgb(var(--shadow) / 0.1);
+  font-size: 15px;
+  white-space: nowrap;
+  transition: background-color 160ms ease-out, color 160ms ease-out;
 }
 
 .players li.active {
-  border-color: var(--ink);
+  background: var(--walnut);
+  color: var(--surface);
 }
 
 .players .stone {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
+}
+
+/* 黑子在深色底上需要亮邊 */
+.players .active .stone.black {
+  box-shadow: 0 0 0 1px #fbf1dc99;
 }
 
 .clock {
@@ -109,8 +203,26 @@ button {
 .turn {
   display: flex;
   justify-content: space-between;
-  margin: 6px 0 0;
+  min-height: 24px;
+  margin: 4px 0 0;
   color: var(--ink-soft);
+  font-size: 15px;
+}
+
+/* 選角色時不顯示計時，保留高度讓棋盤位置不變；提示靠近棋盤 */
+.status.idle {
+  display: flex;
+  flex-direction: column;
+}
+
+.idle .players,
+.idle .turn {
+  visibility: hidden;
+}
+
+.idle .notice {
+  order: 1;
+  margin: 6px 0 0;
 }
 
 /* 棋盤 */
@@ -122,9 +234,12 @@ button {
 .frame {
   aspect-ratio: 1;
   padding: 1.2%;
-  border-radius: 4px;
-  background: var(--wood);
-  box-shadow: 0 3px 0 #a97f4d;
+  border-radius: 6px;
+  background: var(--grain) center / cover, var(--wood);
+  box-shadow:
+    inset 0 1px 0 #ffffff59,
+    0 5px 0 var(--wood-side),
+    0 14px 24px rgb(var(--shadow) / 0.32);
 }
 
 .surface {
@@ -155,7 +270,7 @@ button {
 }
 
 .lines .shade {
-  fill: #20251f38;
+  fill: #f7e8c98c;
   stroke: none;
 }
 
@@ -176,6 +291,12 @@ button {
   stroke-linecap: round;
   stroke-dasharray: 1;
   animation: draw 400ms ease-out;
+}
+
+/* 淺色襯底，讓線在黑子上也看得清楚 */
+.win .casing {
+  stroke: var(--surface);
+  stroke-width: 0.18;
 }
 
 @keyframes draw {
@@ -230,15 +351,15 @@ button {
 
 .stone.black,
 .role.black {
-  background: radial-gradient(circle at 35% 30%, #5c5c5c, #0f0f0f 65%);
+  background: radial-gradient(circle at 34% 28%, #6a6663, #262322 42%, #0c0b0b 78%);
   color: #fff;
 }
 
 .stone.white,
 .role.white {
-  background: radial-gradient(circle at 35% 30%, #fff 30%, #cfcfcb);
-  box-shadow: inset 0 0 0 1px #3c2d1e80;
-  color: #111;
+  background: radial-gradient(circle at 34% 28%, #fff 32%, #ece7dc 68%, #cbc3b4);
+  box-shadow: inset 0 0 0 1px #5a3c1e66;
+  color: #1d1510;
 }
 
 .cell .stone {
@@ -246,6 +367,10 @@ button {
   height: 92%;
   font-size: calc(100cqw / var(--n) * 0.44);
   line-height: 1;
+}
+
+.cell .stone:not(.ghost) {
+  filter: drop-shadow(0 1.5px 1.5px rgb(var(--shadow) / 0.5));
 }
 
 .cell .stone.last {
@@ -279,52 +404,76 @@ button {
   align-items: center;
   justify-content: center;
   gap: 8%;
-  border-radius: 4px;
-  background: #deb887cc;
 }
 
 .role {
   display: grid;
   align-content: center;
-  width: 32%;
+  width: var(--role);
   aspect-ratio: 1;
+  padding: 0;
   border: 0;
   border-radius: 50%;
+  filter: drop-shadow(0 calc(var(--role) * 0.05) calc(var(--role) * 0.05) rgb(var(--shadow) / 0.5));
+  font-size: max(14px, var(--role) * 0.115);
+  line-height: 1.4;
   cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .role-main {
-  font-size: 24px;
-  line-height: 1.3;
+  font-size: calc(var(--role) * 0.21);
+  line-height: 1.25;
 }
 
-/* 按鈕 */
+.role:active {
+  transform: scale(0.97);
+}
+
+/* 按鈕：relative 讓按鈕疊在棋盤陰影之上 */
 
 .actions {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr 1fr;
   gap: var(--gap);
 }
 
 .action {
   min-height: 48px;
   padding: 0 20px;
-  border: 1.5px solid var(--ink);
-  border-radius: 4px;
-  background: transparent;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 2px 4px rgb(var(--shadow) / 0.16);
   cursor: pointer;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.action:active {
+  box-shadow: none;
 }
 
 .action:disabled {
-  border-color: #20251f40;
-  color: #20251f73;
+  border-color: rgb(var(--shadow) / 0.2);
+  background: none;
+  box-shadow: none;
+  color: rgb(var(--shadow) / 0.55);
   cursor: default;
 }
 
 @media (hover: hover) {
   .action:enabled:hover {
-    background: var(--ink);
-    color: var(--page);
+    background: var(--walnut);
+    color: var(--surface);
+  }
+
+  .top nav > :hover {
+    background: #fbf1dc24;
+  }
+
+  .role:hover:not(:active) {
+    transform: translateY(-3px);
   }
 }
 
@@ -335,8 +484,9 @@ button {
   max-height: calc(100dvh - 24px);
   padding: 20px;
   border: 0;
-  border-radius: 4px;
-  background: #f7f8f3;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 16px 48px rgb(var(--shadow) / 0.4);
   color: var(--ink);
 }
 
@@ -347,7 +497,7 @@ button {
 }
 
 .rules::backdrop {
-  background: #20251f99;
+  background: #2e1c0f99;
 }
 
 .rules h2 {
@@ -357,6 +507,7 @@ button {
 }
 
 .rules-text {
+  scrollbar-color: var(--edge) transparent;
   overflow-y: auto;
 }
 
@@ -374,18 +525,79 @@ button {
   overflow-wrap: anywhere;
 }
 
+/* 直向高度充足時放大狀態與按鈕 */
+@media (min-height: 640px) and (max-aspect-ratio: 1) {
+  .game {
+    row-gap: 12px;
+  }
+
+  .notice {
+    margin-bottom: 10px;
+    font-size: 22px;
+  }
+
+  .idle .notice {
+    margin: 10px 0 0;
+  }
+
+  .players li {
+    min-height: 44px;
+    padding: 0 12px;
+  }
+
+  .players .stone {
+    width: 22px;
+    height: 22px;
+  }
+
+  .turn {
+    margin-top: 8px;
+  }
+}
+
 @media (min-width: 560px) and (min-aspect-ratio: 1) {
   :root {
     --side: 220px;
-    --board: min(100dvh - 2 * var(--gap), 100vw - var(--side) - 3 * var(--gap), 860px);
+    --board: min(100dvh - 2 * var(--gap), 100vw - var(--side) - 3 * var(--gap), 720px);
   }
 
   .game {
-    grid-template: 'board status' 1fr 'board actions' auto / var(--board) var(--side);
+    grid-template: 'board top' auto 'board status' calc(var(--board) - 108px) 'board actions' auto / var(--board) var(--side);
+    align-content: center;
+    column-gap: var(--gap);
+    padding: var(--gap);
+  }
+
+  .top {
+    padding-left: 12px;
+    border-radius: 8px;
+    box-shadow: none;
+    clip-path: none;
+  }
+
+  .top h1 {
+    font-size: 18px;
+  }
+
+  .top nav {
+    margin-right: 0;
+  }
+
+  .top nav > * {
+    padding: 0 8px;
+  }
+
+  .status {
+    align-self: start;
+  }
+
+  .idle .notice {
+    order: 0;
   }
 
   .players {
     grid-template-columns: 1fr;
+    gap: 6px;
   }
 
   .action {
@@ -396,13 +608,109 @@ button {
 @media (min-width: 860px) and (min-height: 560px) and (min-aspect-ratio: 1) {
   :root {
     --gap: 24px;
-    --side: 280px;
+    --side: 300px;
+    --top: 56px;
+    --board: min(100dvh - var(--top) - 2 * var(--gap), 100vw - var(--side) - 3 * var(--gap), 80dvh, 720px);
+  }
+
+  .game {
+    grid-template:
+      'top top' var(--top)
+      '. .' minmax(var(--gap), 1fr)
+      'board status' calc(var(--board) - 68px)
+      'board .' 16px
+      'board actions' 52px
+      '. .' minmax(var(--gap), 1fr) / var(--board) var(--side);
+    row-gap: 0;
+    column-gap: 32px;
+    padding: 0 var(--gap);
+  }
+
+  .top {
+    height: var(--top);
+    padding: 0;
+    border-radius: 0;
+    box-shadow: 0 0 0 100vmax var(--walnut);
+    clip-path: inset(0 -100vmax);
+  }
+
+  .top h1 {
+    font-size: 24px;
+  }
+
+  .top nav {
+    gap: 4px;
+    margin-right: -12px;
+  }
+
+  .top nav > * {
+    padding: 0 12px;
+  }
+
+  .top a span {
+    display: inline;
+  }
+
+  .status {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
   }
 
   .notice {
-    min-height: 2.8em;
-    margin-bottom: 20px;
+    display: grid;
+    align-content: center;
+    min-height: 2.7em;
+    margin-bottom: 16px;
     font-size: 26px;
+  }
+
+  .idle .players,
+  .idle .turn {
+    display: none;
+  }
+
+  .idle .notice {
+    flex: 1;
+    margin: 0;
+  }
+
+  /* 計時牌撐滿側欄 */
+  .players {
+    flex: 1;
+    gap: 12px;
+  }
+
+  .players li {
+    display: grid;
+    grid-template: auto auto / auto 1fr;
+    align-content: center;
+    gap: 4px 12px;
+    padding: 0 24px;
+    border-radius: 12px;
+    font-size: 18px;
+  }
+
+  .players .stone {
+    width: 32px;
+    height: 32px;
+  }
+
+  .clock {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: clamp(40px, var(--board) * 0.09, 60px);
+    line-height: 1.15;
+  }
+
+  .turn {
+    margin-top: 12px;
+    font-size: 16px;
+  }
+
+  .actions .action {
+    min-height: 52px;
+    font-size: 18px;
   }
 }
 
@@ -410,5 +718,17 @@ button {
   .win line,
   .cell .stone.last {
     animation: none;
+  }
+
+  .role,
+  .action,
+  .top nav > *,
+  .players li {
+    transition: none;
+  }
+
+  .role:hover:not(:active),
+  .role:active {
+    transform: none;
   }
 }

@@ -17,6 +17,7 @@ function turnText(ctl: GameController): string {
 }
 
 export function Status({ ctl, hint }: { ctl: GameController; hint: string | null }) {
+  const started = ctl.phase !== Phase.ROLE_SELECT
   const running = ctl.phase === Phase.PLAYER || ctl.phase === Phase.AI
   const [, tick] = useState(0)
   useEffect(() => {
@@ -26,7 +27,7 @@ export function Status({ ctl, hint }: { ctl: GameController; hint: string | null
   }, [running])
 
   return (
-    <section className="status">
+    <section className={started ? 'status' : 'status idle'}>
       <p className="notice" role="status">{hint ?? ctl.notice}</p>
       <ul className="players">
         {[BLACK, WHITE].map((colour) => (

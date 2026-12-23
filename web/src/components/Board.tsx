@@ -128,7 +128,17 @@ export function Board({ ctl, pending, onPending }: Props) {
         </div>
         {from && to && (
           <svg className="win" viewBox={`0 0 ${n} ${n}`} aria-hidden="true">
-            <line pathLength="1" x1={from[0] + 0.5} y1={from[1] + 0.5} x2={to[0] + 0.5} y2={to[1] + 0.5} />
+            {['casing', 'core'].map((layer) => (
+              <line
+                key={layer}
+                className={layer}
+                pathLength="1"
+                x1={from[0] + 0.5}
+                y1={from[1] + 0.5}
+                x2={to[0] + 0.5}
+                y2={to[1] + 0.5}
+              />
+            ))}
           </svg>
         )}
       </div>
