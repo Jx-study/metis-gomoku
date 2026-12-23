@@ -91,13 +91,21 @@ static int miniMax(int board[BOARD_MAX][BOARD_MAX], int depth, bool isMaximizing
         placeStone(board, x, y, currentPlayer);
         updateZobristKey(x, y, currentPlayer);// 更新雜湊值
         // 遞迴呼叫 miniMax，切換到對手回合
+        // PVS：首個候選用完整視窗，其餘先以 null window 探測，落在視窗內才重搜
+        int score;
+        bool needFull = (i == 0);
+        if (!needFull) {
+            // 上一輪沒剪枝代表 alpha < beta，alpha+1 與 beta-1 不會溢位
+            int lo = isMaximizing ? alpha : beta - 1;
+            score = miniMax(board, depth - 1, !isMaximizing, 3 - currentPlayer, ai, lo, lo + 1, minX, maxX, minY, maxY);
+            needFull = score > alpha && score < beta && !searchStopped;
+        }
+        if (needFull) score = miniMax(board, depth - 1, !isMaximizing, 3 - currentPlayer, ai, alpha, beta, minX, maxX, minY, maxY);
         if (isMaximizing) {
-            int score = miniMax(board, depth - 1, false, 3 - currentPlayer, ai, alpha, beta, minX, maxX, minY, maxY);
             if (score > bestScore) { bestScore = score; bestMx = x; bestMy = y; }
             // 更新 Alpha 值
             alpha = (bestScore > alpha) ? bestScore : alpha;
         }else {
-            int score = miniMax(board, depth - 1, true, 3 - currentPlayer, ai, alpha, beta, minX, maxX, minY, maxY);
             if (score < bestScore) { bestScore = score; bestMx = x; bestMy = y; }
             // 更新 Beta 值
             beta = (bestScore < beta) ? bestScore : beta;
@@ -169,7 +177,14 @@ static void findBestMoveImpl(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *b
             int x = moves[i].x, y = moves[i].y;
             placeStone(board, x, y, ai);
             updateZobristKey(x,y,ai);
-            int score = miniMax(board, d-1, false, 3 - ai, ai, alpha, INT_MAX, minX, maxX, minY, maxY);
+            // PVS：同 miniMax；子節點無合法走法時 alpha 會到 INT_MAX，此時不可再加 1
+            int score;
+            bool needFull = (i == 0 || alpha == INT_MAX);
+            if (!needFull) {
+                score = miniMax(board, d-1, false, 3 - ai, ai, alpha, alpha + 1, minX, maxX, minY, maxY);
+                needFull = score > alpha && !searchStopped;
+            }
+            if (needFull) score = miniMax(board, d-1, false, 3 - ai, ai, alpha, INT_MAX, minX, maxX, minY, maxY);
             updateZobristKey(x,y,ai);
             removeStone(board, x, y);
             if (searchStopped) break;
