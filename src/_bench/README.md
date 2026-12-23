@@ -119,9 +119,18 @@ pytest src/tests/test_zobrist.py
 
 `bench.py budget` 量整場搜索，盤面取自 `lib/positions.py`，與 `hotspots` 同一組：
 
-- `hasAdjacentPiece`、`checkLine`、`winsAt` 三個索引/掃描來源各讀了幾格、各佔多少
-- `maxRunAt` 已不在生產路徑，讀格數恆為 0
+- 每個函數讀寫 `board`、`windowIdx`、`neighborCount`、`stoneList` 各幾次、各佔多少
+- `checkNow` 與候選迴圈的命中率
 - 增量維護划不划算的門檻判定
+
+存取次數與呼叫數是自動計數，新增或改寫掃描會直接出現在報表，不必更新腳本：
+
+- 次數依原始碼的寫法計算，編譯器會合併的重複讀取照樣算兩次
+- 指標別名、`memset` 這類整塊操作、陣列傳入函數後改用別的參數名，這些存取無法計數，遇到就中止
+- `boardstate.h` 新增匯出陣列時，要加進 `lib/count_budget.py` 的 `ARRAYS`
+
+命中率靠比對原始碼文字的錨點。量現行引擎時錨點對不上會中止；量歷史單檔版本時只把該項標為未量。
+`../tests/test_bench_probes.py` 檢查 `budget`、`cells`、`hotspots` 的插樁對得到現行引擎。
 
 `bench.py cells` 只量 `checkLine`，兩個版本對比。它不跑 `aiRound`，而是用固定種子隨機鋪子掃四個密度（子數 8、18、50、80）；基準必須明確指定（不再有隱含預設），通常是拆分前的單檔歷史版本：
 

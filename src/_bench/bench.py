@@ -23,7 +23,7 @@ EPILOG = """\
 
   改動有沒有改變走法        moves      行為保持型的改動應該全 SAME
   改動有沒有讓棋力退步      strength   走法本來就會不同時只能看勝率
-  下一個該優化誰            budget     三個掃描基元各佔多少工作
+  下一個該優化誰            budget     各函數存取盤面資料幾次、各佔多少
   checkLine 每次讀幾格      cells      只量 checkLine，兩個版本對比
   各函數被呼叫幾次          hotspots   呼叫數可信，秒數已被插樁開銷蓋過
 
@@ -129,12 +129,12 @@ def main():
                    help="其餘參數轉給 selfplay：[games] [--quiet] [--pgn <file>]")
     s.set_defaults(func=cmd_strength)
 
-    b = sub.add_parser("budget", help="三個掃描基元的存取預算",
-                       description="量 hasAdjacentPiece、maxRunAt、checkLine 各讀了幾個"
-                                   "盤面格、各佔多少，另外給出增量維護划不划算的門檻判定。"
+    b = sub.add_parser("budget", help="各函數的盤面存取預算",
+                       description="自動計數每個函數讀寫盤面與增量索引幾次、各佔多少，"
+                                   "另外給出增量維護划不划算的門檻判定。"
                                    "確定性指標，重跑結果相同。")
     b.add_argument("source", nargs="?", default=AI_UNITY_C,
-                   help="要量的 ai_unity.c，預設 src/lib/ai_unity.c")
+                   help="要量的 ai_unity.c 或歷史單檔 ai.c，預設 src/lib/ai_unity.c")
     b.set_defaults(func=cmd_budget)
 
     c = sub.add_parser("cells", help="checkLine 每次讀幾格",
