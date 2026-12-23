@@ -22,11 +22,10 @@ RULES_TEXT = [
     "1. 黑方在棋盤中心落下第 1 手棋。",
     "2. 白方在棋盤中心的 3x3 方格內落下第 2 手棋。",
     "3. 黑方在棋盤中心的 5x5 方格內落下第 3 手棋，確立 26 種連珠開局之一。",
-    "4. 白方選擇自己與對方的棋子顏色（稱為「三手交換」）。",
-    "5. 白方在棋盤的空點處落下第 4 手。",
-    "6. 黑方有三三、四四及長連禁手（包含四三三、三三四...），在連成五子前，無論主動或被動下出禁著點，立即判定為負。換言之，黑方唯一獲勝的可能為下出四三。",
-    "7. 白方無任何禁點，長連亦為勝。",
-    "8. 五連與禁手同時形成則不算禁手，黑方可算獲勝。",
+    "4. 白方在棋盤的空點處落下第 4 手。",
+    "5. 黑方有三三、四四及長連禁手（包含四三三、三三四...），不能下在禁手點。換言之，黑方唯一獲勝的可能為下出四三。黑方沒有可以下的位置時判為和局。",
+    "6. 白方無任何禁點，長連亦為勝。",
+    "7. 五連與禁手同時形成則不算禁手，黑方可算獲勝。",
     "",
     "禁點規則說明：",
     "1. 雙活三禁點",
@@ -34,6 +33,7 @@ RULES_TEXT = [
     "3. 長連禁點",
     "注意：若其中一個三無法形成連四，僅能成為死四，則禁點不成立。此即為「以禁解禁」原則。",
     "",
+    "前三手會框出可以下的範圍。",
     "黑棋回合會以灰色 × 標出禁手點。",
     "詳細資訊請到 https://587.renju.org.tw/teach/teach018.htm",
 ]
@@ -69,6 +69,19 @@ def header_center_y(layout):
 
 def cell_center(layout, x, y):
     return layout.MARGIN + x * layout.GRID, layout.MARGIN + y * layout.GRID
+
+
+# 天元與四個角星
+def star_points(layout):
+    near, far = 3, layout.BOARD_MAX - 4
+    return [(layout.MIDPOINT_X, layout.MIDPOINT_Y)] + [(x, y) for x in (near, far) for y in (near, far)]
+
+
+# 開局可落子範圍，邊界落在格線之間
+def limit_rect(layout, radius):
+    cx, cy = cell_center(layout, layout.MIDPOINT_X, layout.MIDPOINT_Y)
+    half = radius * layout.GRID + layout.GRID // 2
+    return pygame.Rect(cx - half, cy - half, 2 * half, 2 * half)
 
 
 # 三顆等寬按鈕以視窗中心對齊，置於棋盤下方
@@ -228,12 +241,8 @@ class Renderer:
         self.rules_offset = min(max(0, self.rules_offset + dy), self.rules_max_offset)
 
     def hover_cell(self, ctl, pos):
-        if ctl.phase != "player" or ctl.show_rules:
-            return None
         cell = pixel_to_cell(self.layout, pos)
-        if cell is None or not ctl.state.is_empty(*cell) or ctl.state.violates_opening_rule(*cell):
-            return None
-        return cell
+        return cell if cell is not None and ctl.can_place(*cell) else None
 
     def _text(self, text, size, color, center=None, topleft=None, midleft=None, midright=None):
         surf = self.font(size).render(text, True, color)
@@ -253,6 +262,7 @@ class Renderer:
         L = self.layout
         self.screen.fill(theme.WINDOW_BG)
         self._draw_board()
+        self._draw_limit(ctl.limit_radius)
         self._draw_stones(ctl)
         self._draw_marks(ctl, mouse_pos)
         self.notice_rect = self._text(ctl.notice, theme.FONT_NOTICE, theme.TEXT_PRIMARY,
@@ -271,7 +281,20 @@ class Renderer:
             p = L.MARGIN + i * L.GRID
             pygame.draw.line(self.screen, theme.GRID_LINE, (L.MARGIN, p), (L.MARGIN + L.LEN, p))
             pygame.draw.line(self.screen, theme.GRID_LINE, (p, L.MARGIN), (p, L.MARGIN + L.LEN))
-        pygame.draw.circle(self.screen, theme.STAR_POINT, cell_center(L, L.MIDPOINT_X, L.MIDPOINT_Y), 4)
+        for x, y in star_points(L):
+            pygame.draw.circle(self.screen, theme.STAR_POINT, cell_center(L, x, y), 4)
+
+    # 開局限制：框出可以下的範圍，範圍外淡化
+    def _draw_limit(self, radius):
+        if radius is None:
+            return
+        frame = board_frame_rect(self.layout)
+        box = limit_rect(self.layout, radius)
+        shade = pygame.Surface(frame.size, pygame.SRCALPHA)
+        pygame.draw.rect(shade, theme.LIMIT_SHADE, shade.get_rect(), border_radius=6)
+        shade.fill((0, 0, 0, 0), box.move(-frame.left, -frame.top))
+        self.screen.blit(shade, frame)
+        pygame.draw.rect(self.screen, theme.LIMIT_FRAME, box, 2)
 
     def _move_num(self, n):
         if n not in self._move_nums:
@@ -299,7 +322,7 @@ class Renderer:
             pygame.draw.rect(self.screen, theme.LAST_MOVE_MARK,
                              (cx - self.piece_r - 1, cy - self.piece_r - 1, 2 * self.piece_r + 3, 2 * self.piece_r + 3), 1)
         cell = self.hover_cell(ctl, mouse_pos)
-        if cell is not None and cell not in ctl.forbidden:
+        if cell is not None:
             ghost = self._ghosts[ctl.player]
             self.screen.blit(ghost, ghost.get_rect(center=cell_center(L, *cell)))
         if ctl.win_line:

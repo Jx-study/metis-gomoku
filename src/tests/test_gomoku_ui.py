@@ -147,6 +147,33 @@ class TestHoverPreview:
         assert renderer.hover_cell(ctl, (0, 0)) is None
 
 
+class TestOpeningLimit:
+    def _pixel(self, renderer, layout, x, y):
+        cx, cy = layout.MARGIN + x * layout.GRID, layout.MARGIN + y * layout.GRID
+        return tuple(renderer.screen.get_at((cx + layout.GRID // 3, cy + layout.GRID // 3)))[:3]
+
+    def test_shades_outside_and_keeps_inside(self, renderer, ctl, layout):
+        import theme
+        ctl.choose_role(1)
+        renderer.draw_frame(ctl, (0, 0))
+        mid = layout.MIDPOINT_X
+        assert self._pixel(renderer, layout, mid, mid) == theme.BOARD_BG
+        assert self._pixel(renderer, layout, mid + 1, mid) != theme.BOARD_BG
+
+    def test_not_drawn_while_ai_thinking(self, renderer, ctl, layout):
+        import theme
+        ctl.choose_role(1)
+        ctl.click(layout.MIDPOINT_X, layout.MIDPOINT_Y)
+        renderer.draw_frame(ctl, (0, 0))
+        assert self._pixel(renderer, layout, 5, 5) == theme.BOARD_BG
+
+    def test_forbidden_point_has_no_hover_preview(self, renderer, ctl, layout):
+        ctl.choose_role(1)
+        ctl.forbidden = {(layout.MIDPOINT_X, layout.MIDPOINT_Y)}
+        pos = (layout.MARGIN + layout.MIDPOINT_X * layout.GRID,) * 2
+        assert renderer.hover_cell(ctl, pos) is None
+
+
 class TestFont:
     def test_bundled_font_exists(self, ui, gomoku):
         assert os.path.isfile(os.path.join(gomoku._base_dir(), ui.FONT_FILE))

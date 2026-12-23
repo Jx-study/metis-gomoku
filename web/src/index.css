@@ -150,6 +150,22 @@ button {
   vector-effect: non-scaling-stroke;
 }
 
+.lines {
+  overflow: visible;
+}
+
+.lines .shade {
+  fill: #20251f38;
+  stroke: none;
+}
+
+.lines .limit {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}
+
 .lines circle {
   fill: var(--wood-line);
 }
@@ -184,6 +200,10 @@ button {
   border: 0;
   background: none;
   cursor: pointer;
+}
+
+.cell[aria-disabled='true'] {
+  cursor: default;
 }
 
 .cell:focus-visible {

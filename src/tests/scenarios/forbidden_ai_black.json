@@ -3,11 +3,11 @@
   "board_max": 15,
   "forbidden": [[8, 7]],
   "steps": [
-    {"op": "choose_role", "player": 2, "expect": {"phase": "ai", "round": 1, "chances": 3, "moves": [], "notice": "AI正在下棋...", "can_undo": false, "forbidden": [], "ai_retry": 3}},
-    {"op": "ai_move", "move": [7, 7], "expect": {"phase": "player", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "玩家正在下棋...", "can_undo": false, "forbidden": [], "ai_retry": 3}},
-    {"op": "click", "x": 8, "y": 8, "expect": {"phase": "ai", "round": 3, "chances": 3, "moves": [[7, 7, 1], [8, 8, 2]], "notice": "AI正在下棋...", "can_undo": false, "forbidden": [], "ai_retry": 3}},
-    {"op": "ai_move", "move": [8, 7], "expect": {"phase": "ai", "round": 3, "chances": 3, "moves": [[7, 7, 1], [8, 8, 2]], "notice": "AI正在下棋...", "can_undo": false, "forbidden": [], "ai_retry": 2}},
-    {"op": "ai_move", "move": [6, 7], "expect": {"phase": "player", "round": 4, "chances": 3, "moves": [[7, 7, 1], [8, 8, 2], [6, 7, 1]], "notice": "玩家正在下棋...", "can_undo": true, "forbidden": [], "ai_retry": 2}},
-    {"op": "click", "x": 8, "y": 7, "expect": {"phase": "ai", "round": 5, "chances": 3, "moves": [[7, 7, 1], [8, 8, 2], [6, 7, 1], [8, 7, 2]], "notice": "AI正在下棋...", "can_undo": false, "forbidden": [], "ai_retry": 2}}
+    {"op": "choose_role", "player": 2, "expect": {"phase": "ai", "round": 1, "moves": [], "notice": "AI正在下棋...", "can_undo": false, "forbidden": [], "ai_retry": 3}},
+    {"op": "ai_move", "move": [7, 7], "expect": {"phase": "player", "round": 2, "moves": [[7, 7, 1]], "notice": "第 2 手請下在中心 3x3 框內", "can_undo": false, "forbidden": [], "ai_retry": 3}},
+    {"op": "click", "x": 8, "y": 8, "expect": {"phase": "ai", "round": 3, "moves": [[7, 7, 1], [8, 8, 2]], "notice": "AI正在下棋...", "can_undo": false, "forbidden": [], "ai_retry": 3}},
+    {"op": "ai_move", "move": [8, 7], "expect": {"phase": "ai", "round": 3, "moves": [[7, 7, 1], [8, 8, 2]], "notice": "AI正在下棋...", "can_undo": false, "forbidden": [], "ai_retry": 2}},
+    {"op": "ai_move", "move": [6, 7], "expect": {"phase": "player", "round": 4, "moves": [[7, 7, 1], [8, 8, 2], [6, 7, 1]], "notice": "玩家正在下棋...", "can_undo": true, "forbidden": [], "ai_retry": 2}},
+    {"op": "click", "x": 8, "y": 7, "expect": {"phase": "ai", "round": 5, "moves": [[7, 7, 1], [8, 8, 2], [6, 7, 1], [8, 7, 2]], "notice": "AI正在下棋...", "can_undo": false, "forbidden": [], "ai_retry": 2}}
   ]
 }

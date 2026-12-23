@@ -12,6 +12,21 @@ interface Props {
   onPending: (cell: Point | null) => void
 }
 
+// 開局限制：框出可以下的範圍，範圍外淡化；淡化區往外多畫一點，蓋住木框
+function Limit({ n, from, size }: { n: number; from: number; size: number }) {
+  const edge = n * 0.0123
+  return (
+    <>
+      <path
+        className="shade"
+        fillRule="evenodd"
+        d={`M${-edge} ${-edge}H${n + edge}V${n + edge}H${-edge}ZM${from} ${from}v${size}h${size}v${-size}Z`}
+      />
+      <rect className="limit" x={from} y={from} width={size} height={size} />
+    </>
+  )
+}
+
 export function Board({ ctl, pending, onPending }: Props) {
   const n = ctl.state.boardMax
   const mid = ctl.state.midpoint
@@ -23,10 +38,12 @@ export function Board({ ctl, pending, onPending }: Props) {
   const order = new Map(ctl.state.moves.map(([x, y], i) => [y * n + x, i + 1]))
   const forbidden = new Set(ctl.forbidden.map(([x, y]) => y * n + x))
   const last = ctl.state.lastMove()
+  const limit = ctl.limitRadius
 
   // 手指會遮住格子且沒有懸停，觸控要點兩下才落子；鍵盤觸發的 click 其 detail 為 0
   function select(e: MouseEvent, x: number, y: number) {
-    const needsConfirm = e.detail !== 0 && pointer.current !== 'mouse' && ctl.phase === 'player'
+    if (!ctl.canPlace(x, y)) return
+    const needsConfirm = e.detail !== 0 && pointer.current !== 'mouse'
     if (needsConfirm && !same(pending, x, y)) {
       onPending([x, y])
       return
@@ -55,7 +72,8 @@ export function Board({ ctl, pending, onPending }: Props) {
       const stone = ctl.state.board[y][x]
       const isForbidden = forbidden.has(y * n + x)
       const isPending = same(pending, x, y)
-      const ghost = stone === 0 && (isPending || same(hover, x, y)) && ctl.canPlace(x, y)
+      const open = ctl.canPlace(x, y)
+      const ghost = open && (isPending || same(hover, x, y))
       const content = stone === BLACK ? '黑子' : stone !== 0 ? '白子' : isForbidden ? '禁手' : '空'
       cells.push(
         <button
@@ -63,6 +81,7 @@ export function Board({ ctl, pending, onPending }: Props) {
           type="button"
           className={isPending ? 'cell pending' : 'cell'}
           aria-label={`第 ${y + 1} 行第 ${x + 1} 列，${content}`}
+          aria-disabled={!open}
           tabIndex={same(cursor, x, y) ? 0 : -1}
           onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHover([x, y]) }}
           onFocus={() => setCursor([x, y])}
@@ -91,7 +110,10 @@ export function Board({ ctl, pending, onPending }: Props) {
           {Array.from({ length: n }, (_, i) => (
             <path key={i} d={`M.5 ${i + 0.5}H${n - 0.5}M${i + 0.5} .5V${n - 0.5}`} />
           ))}
-          <circle cx={mid + 0.5} cy={mid + 0.5} r=".13" />
+          {[[mid, mid], [3, 3], [n - 4, 3], [3, n - 4], [n - 4, n - 4]].map(([x, y]) => (
+            <circle key={y * n + x} cx={x + 0.5} cy={y + 0.5} r=".13" />
+          ))}
+          {limit !== null && <Limit n={n} from={mid - limit} size={2 * limit + 1} />}
         </svg>
         <div
           className="cells"

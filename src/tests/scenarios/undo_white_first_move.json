@@ -2,8 +2,8 @@
   "description": "玩家執白時，如果棋盤上只有 AI 的第一手，就不能悔棋",
   "board_max": 15,
   "steps": [
-    {"op": "choose_role", "player": 2, "expect": {"phase": "ai", "round": 1, "chances": 3, "moves": [], "notice": "AI正在下棋...", "can_undo": false, "can_restart": false}},
-    {"op": "ai_move", "move": [7, 7], "expect": {"phase": "player", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "玩家正在下棋...", "can_undo": false, "can_restart": true}},
-    {"op": "undo", "expect": {"phase": "player", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "沒有可以悔棋的步數", "can_undo": false, "can_restart": true}}
+    {"op": "choose_role", "player": 2, "expect": {"phase": "ai", "round": 1, "moves": [], "notice": "AI正在下棋...", "can_undo": false, "can_restart": false}},
+    {"op": "ai_move", "move": [7, 7], "expect": {"phase": "player", "round": 2, "moves": [[7, 7, 1]], "notice": "第 2 手請下在中心 3x3 框內", "can_undo": false, "can_restart": true}},
+    {"op": "undo", "expect": {"phase": "player", "round": 2, "moves": [[7, 7, 1]], "notice": "沒有可以悔棋的步數", "can_undo": false, "can_restart": true}}
   ]
 }

@@ -2,10 +2,10 @@
   "description": "AI 思考時，玩家不能落子、悔棋或重玩",
   "board_max": 15,
   "steps": [
-    {"op": "choose_role", "player": 1, "expect": {"phase": "player", "round": 1, "chances": 3, "moves": [], "notice": "第一手請落子在正中心位置", "can_undo": false, "can_restart": true}},
-    {"op": "click", "x": 7, "y": 7, "expect": {"phase": "ai", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "can_restart": false}},
-    {"op": "restart", "expect": {"phase": "ai", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "can_restart": false}},
-    {"op": "undo", "expect": {"phase": "ai", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "can_restart": false}},
-    {"op": "click", "x": 8, "y": 8, "expect": {"phase": "ai", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "can_restart": false}}
+    {"op": "choose_role", "player": 1, "expect": {"phase": "player", "round": 1, "moves": [], "notice": "第 1 手請下在正中心", "can_undo": false, "can_restart": true}},
+    {"op": "click", "x": 7, "y": 7, "expect": {"phase": "ai", "round": 2, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "can_restart": false}},
+    {"op": "restart", "expect": {"phase": "ai", "round": 2, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "can_restart": false}},
+    {"op": "undo", "expect": {"phase": "ai", "round": 2, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "can_restart": false}},
+    {"op": "click", "x": 8, "y": 8, "expect": {"phase": "ai", "round": 2, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "can_restart": false}}
   ]
 }
