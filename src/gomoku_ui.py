@@ -106,7 +106,7 @@ def button_at(layout, pos):
 
 # 狀態列中央的黑白計時，左右對稱
 def clock_rects(layout):
-    w, h, gap = 92, 26, 8
+    w, h, gap = 104, 26, 8
     top = layout.WIN_H - layout.STATUS_H + (layout.STATUS_H - h) // 2
     return {1: pygame.Rect(layout.CENTER_X - gap // 2 - w, top, w, h),
             2: pygame.Rect(layout.CENTER_X + gap // 2, top, w, h)}
@@ -173,9 +173,10 @@ def _lerp(a, b, t):
     return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
+# AI 一手常不到 0.1 秒，只顯示整秒會一直是 0
 def _fmt_clock(seconds):
-    seconds = int(seconds)
-    return f"{seconds // 60:02d}:{seconds % 60:02d}"
+    cs = int(seconds * 100)
+    return f"{cs // 6000:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
 
 
 # 縮小再放大，得到邊緣柔和的陰影

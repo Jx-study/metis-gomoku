@@ -193,6 +193,10 @@ class TestStatusClocks:
         renderer.draw_frame(ctl, (0, 0))
         assert self._active(ui, renderer, layout) == [2]
 
+    def test_clock_shows_sub_second_total(self, ui):
+        assert ui._fmt_clock(0.36) == "00:00.36"
+        assert ui._fmt_clock(83.5) == "01:23.50"
+
 
 class TestFont:
     def test_bundled_font_exists(self, ui, gomoku):
