@@ -154,6 +154,10 @@ metis-gomoku/
 │   ├── _bench/                engine performance and strength tools
 │   ├── utils/                 build, bundle verification, font subsetting scripts
 │   └── Gomoku.spec            PyInstaller config
+├── web/                       web version (React + TypeScript, same C engine compiled to WASM)
+│   ├── src/game/              game flow and engine interface
+│   ├── src/components/        UI components
+│   └── tests/                 Vitest suite
 ├── project/                   competition version history (v1–v3)
 └── Player_Vs_Ai/              player-vs-AI version history
 ```
@@ -166,6 +170,22 @@ pytest   # run from the repo root
 
 - Tests that need the C engine skip the whole module when the shared library is missing
 - GUI tests use the SDL dummy driver and need no real window
+
+### Web version
+
+Requires Node and [emsdk](https://emscripten.org/docs/getting_started/downloads.html), with `emcc` on PATH.
+
+```bash
+python src/utils/build_wasm.py   # run from the repo root, compiles the C engine to WASM
+cd web/
+npm ci
+npm run dev                      # dev server
+npm test                         # Vitest
+npm run build                    # type check and bundle
+```
+
+- The tests compare moves from the WASM and native engines, so rerun both `build.py` and `build_wasm.py` after changing the C engine
+- Game flow exists in both Python and TypeScript; the shared scenarios in `src/tests/scenarios/` keep them consistent
 
 ### Performance and strength
 

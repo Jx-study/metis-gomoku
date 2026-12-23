@@ -152,6 +152,10 @@ metis-gomoku/
 │   ├── _bench/                引擎效能與棋力驗證工具
 │   ├── utils/                 編譯、打包驗證、字型裁切腳本
 │   └── Gomoku.spec            PyInstaller 打包設定
+├── web/                       網頁版（React + TypeScript，引擎為同一份 C 編成的 WASM）
+│   ├── src/game/              遊戲流程與引擎介面
+│   ├── src/components/        畫面元件
+│   └── tests/                 Vitest 測試
 ├── project/                   競賽版本歷史（v1–v3）
 └── Player_Vs_Ai/              人機對戰版本歷史
 ```
@@ -164,6 +168,22 @@ pytest   # 從 repo 根目錄執行
 
 - 需要 C 引擎的測試在找不到共享庫時整個模組 skip
 - GUI 測試使用 SDL dummy driver，不需要實體視窗
+
+### 網頁版
+
+需要 Node 與 [emsdk](https://emscripten.org/docs/getting_started/downloads.html)，`emcc` 要在 PATH 上。
+
+```bash
+python src/utils/build_wasm.py   # 從 repo 根目錄執行，把 C 引擎編成 WASM
+cd web/
+npm ci
+npm run dev                      # 開發伺服器
+npm test                         # Vitest
+npm run build                    # 型別檢查與打包
+```
+
+- 測試會比對 WASM 與原生引擎的走法，改動 C 引擎後 `build.py` 與 `build_wasm.py` 都要重跑
+- 遊戲流程有 Python 與 TypeScript 兩份，以 `src/tests/scenarios/` 的共用情境確認行為一致
 
 ### 效能與棋力驗證
 

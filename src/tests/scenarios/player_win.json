@@ -1,0 +1,18 @@
+{
+  "description": "玩家連成五子後獲勝，畫面標出五連線。此時悔棋會收回最後兩手，接著輪到 AI 下",
+  "board_max": 15,
+  "steps": [
+    {"op": "choose_role", "player": 1, "expect": {"phase": "player", "round": 1, "chances": 3, "moves": [], "notice": "第一手請落子在正中心位置", "can_undo": false, "win_line": []}},
+    {"op": "click", "x": 7, "y": 7, "expect": {"phase": "ai", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
+    {"op": "ai_move", "move": [7, 6], "expect": {"phase": "player", "round": 3, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2]], "notice": "玩家正在下棋...", "can_undo": true, "win_line": []}},
+    {"op": "click", "x": 8, "y": 7, "expect": {"phase": "ai", "round": 4, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2], [8, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
+    {"op": "ai_move", "move": [8, 6], "expect": {"phase": "player", "round": 5, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2], [8, 7, 1], [8, 6, 2]], "notice": "玩家正在下棋...", "can_undo": true, "win_line": []}},
+    {"op": "click", "x": 9, "y": 7, "expect": {"phase": "ai", "round": 6, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2], [8, 7, 1], [8, 6, 2], [9, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
+    {"op": "ai_move", "move": [9, 6], "expect": {"phase": "player", "round": 7, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2], [8, 7, 1], [8, 6, 2], [9, 7, 1], [9, 6, 2]], "notice": "玩家正在下棋...", "can_undo": true, "win_line": []}},
+    {"op": "click", "x": 10, "y": 7, "expect": {"phase": "ai", "round": 8, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2], [8, 7, 1], [8, 6, 2], [9, 7, 1], [9, 6, 2], [10, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
+    {"op": "ai_move", "move": [10, 6], "expect": {"phase": "player", "round": 9, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2], [8, 7, 1], [8, 6, 2], [9, 7, 1], [9, 6, 2], [10, 7, 1], [10, 6, 2]], "notice": "玩家正在下棋...", "can_undo": true, "win_line": []}},
+    {"op": "click", "x": 6, "y": 7, "expect": {"phase": "over", "round": 10, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2], [8, 7, 1], [8, 6, 2], [9, 7, 1], [9, 6, 2], [10, 7, 1], [10, 6, 2], [6, 7, 1]], "notice": "恭喜玩家!", "can_undo": true, "win_line": [[6, 7], [7, 7], [8, 7], [9, 7], [10, 7]]}},
+    {"op": "undo", "expect": {"phase": "ai", "round": 8, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2], [8, 7, 1], [8, 6, 2], [9, 7, 1], [9, 6, 2], [10, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
+    {"op": "ai_move", "move": [10, 6], "expect": {"phase": "player", "round": 9, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2], [8, 7, 1], [8, 6, 2], [9, 7, 1], [9, 6, 2], [10, 7, 1], [10, 6, 2]], "notice": "玩家正在下棋...", "can_undo": true, "win_line": []}}
+  ]
+}

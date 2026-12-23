@@ -31,3 +31,49 @@ jobs:
         run: pytest
         env:
           SDL_VIDEODRIVER: dummy   # runner 沒有顯示器，pygame 渲染測試用虛擬畫面
+
+  web:
+    runs-on: ubuntu-latest
+    env:
+      EMSDK_VERSION: "6.0.13"   # 固定版本，避免工具鏈更新改變編譯結果
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install emsdk
+        run: |
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+
+      # 產物不進版控，型別檢查與打包都需要它，必須先編
+      - name: Build WASM engine
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          python3 src/utils/build_wasm.py
+
+      # web 測試拿原生引擎的走法與 WASM 比對
+      - name: Build native engine
+        run: python3 src/utils/build.py
+
+      - name: Install web deps
+        working-directory: web
+        run: npm ci
+
+      - name: Lint
+        working-directory: web
+        run: npm run lint
+
+      - name: Run web tests
+        working-directory: web
+        run: npm test
+
+      # tsc -b 連同測試檔一起做型別檢查
+      - name: Build web
+        working-directory: web
+        run: npm run build

@@ -1,0 +1,17 @@
+{
+  "description": "AI 下在不合法的位置時會重下，不扣玩家的犯規機會。一局累計三次就中止對局，悔棋後重新計算次數",
+  "board_max": 15,
+  "steps": [
+    {"op": "choose_role", "player": 1, "expect": {"phase": "player", "round": 1, "chances": 3, "moves": [], "notice": "第一手請落子在正中心位置", "can_undo": false, "ai_retry": 3}},
+    {"op": "click", "x": 7, "y": 7, "expect": {"phase": "ai", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 3}},
+    {"op": "ai_move", "move": [7, 7], "expect": {"phase": "ai", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 2}},
+    {"op": "ai_move", "move": [7, 6], "expect": {"phase": "player", "round": 3, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2]], "notice": "玩家正在下棋...", "can_undo": true, "ai_retry": 2}},
+    {"op": "click", "x": 8, "y": 7, "expect": {"phase": "ai", "round": 4, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2], [8, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 2}},
+    {"op": "ai_move", "move": [7, 7], "expect": {"phase": "ai", "round": 4, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2], [8, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 1}},
+    {"op": "ai_move", "move": [7, 7], "expect": {"phase": "over", "round": 4, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2], [8, 7, 1]], "notice": "AI 無法產生合法走法，遊戲中止", "can_undo": true, "ai_retry": 0}},
+    {"op": "undo", "expect": {"phase": "ai", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 3}},
+    {"op": "ai_move", "move": [7, 7], "expect": {"phase": "ai", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 2}},
+    {"op": "ai_move", "move": [7, 7], "expect": {"phase": "ai", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 1}},
+    {"op": "ai_move", "move": [7, 7], "expect": {"phase": "over", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI 無法產生合法走法，遊戲中止", "can_undo": true, "ai_retry": 0}}
+  ]
+}
