@@ -14,10 +14,37 @@ static long long searchNodes = 0;
 static bool searchStopped = false;    // 設起後整棵搜索逐層退出，不再寫置換表
 static int searchDepth = 0;
 
+// 每層最近造成剪枝的兩個非強制手，新的在前；以距根節點的層數索引，-1 表示無記錄
+static int killers[MAX_DEPTH + 2][2][2];
+static int rootDepth = 0;             // 本輪迭代的根節點深度
+
 void setNodeLimit(long long limit) { nodeLimit = limit > 0 ? limit : 0; }
 long long getNodeLimit(void) { return nodeLimit; }
 long long getSearchNodes(void) { return searchNodes; }
 int getSearchDepth(void) { return searchDepth; }
+
+// 把 killer 移到置換表手與強制手之後，只調整 moves[0..count) 的順序
+static void promoteKillers(Move *moves, int count, int ply, int ttMoveX, int ttMoveY) {
+    int pos = (moves[0].x == ttMoveX && moves[0].y == ttMoveY) ? 1 : 0;
+    while (pos < count && moves[pos].score >= FORCING_SCORE) pos++;
+    for (int k = 0; k < 2; k++) {
+        for (int i = pos; i < count; i++) {
+            if (moves[i].x != killers[ply][k][0] || moves[i].y != killers[ply][k][1]) continue;
+            Move m = moves[i];
+            memmove(&moves[pos + 1], &moves[pos], (i - pos) * sizeof(Move));
+            moves[pos++] = m;
+            break;
+        }
+    }
+}
+
+static void recordKiller(const Move *m, int ply) {
+    if (m->score >= FORCING_SCORE) return;  // 強制手本來就排在前面
+    if (killers[ply][0][0] == m->x && killers[ply][0][1] == m->y) return;
+    memcpy(killers[ply][1], killers[ply][0], sizeof(killers[ply][0]));
+    killers[ply][0][0] = m->x;
+    killers[ply][0][1] = m->y;
+}
 
 // Alpha Beta --> minimax函數
 static int miniMax(int board[BOARD_MAX][BOARD_MAX], int depth, bool isMaximizing, int currentPlayer, int ai, int alpha, int beta, int minX, int maxX, int minY, int maxY) {
@@ -85,6 +112,8 @@ static int miniMax(int board[BOARD_MAX][BOARD_MAX], int depth, bool isMaximizing
     if (moveCount == 0) return isMaximizing ? INT_MIN : INT_MAX;
     // PV-Move ordering：置換表的 bestMove 不受 depth 限制，優先搜索
     int count = selectTopMoves(moves, moveCount, 10, ttMoveX, ttMoveY);
+    int ply = rootDepth - depth;
+    promoteKillers(moves, count, ply, ttMoveX, ttMoveY);
     int bestMx = moves[0].x, bestMy = moves[0].y;
     for (int i = 0; i <count; i++) {
         int x = moves[i].x, y = moves[i].y;
@@ -118,7 +147,10 @@ static int miniMax(int board[BOARD_MAX][BOARD_MAX], int depth, bool isMaximizing
         if (searchStopped) return 0;
 
         // Alpha-Beta 剪枝
-        if (alpha >= beta) break;
+        if (alpha >= beta) {
+            recordKiller(&moves[i], ply);
+            break;
+        }
     }
 
     // 在返回分數之前，將結果存儲到置換表中
@@ -170,6 +202,7 @@ static void findBestMoveImpl(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *b
     // 最後一個與 maxDepth 同奇偶的完成層：葉節點輪到誰下不同，分數不能互換
     int parityX = -1, parityY = -1, parityDepth = 0;
     for (int d = 1; d <= maxDepth; d++) {
+        rootDepth = d;
         int bestScore = INT_MIN;
         int bestIdx = 0;
         int alpha = INT_MIN;
@@ -229,6 +262,7 @@ void findBestMove(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *bestY, int a
     searchNodes = 0;
     searchStopped = false;
     searchDepth = 0;
+    memset(killers, -1, sizeof(killers));
     idxValid = true;
     findBestMoveImpl(board, bestX, bestY, ai, minX, maxX, minY, maxY, roundCounter);
     idxValid = false;
