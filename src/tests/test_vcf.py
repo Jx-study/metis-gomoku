@@ -207,6 +207,25 @@ class TestVcfFindsForcedWin:
             pos = pos + [(blocks[0][0], blocks[0][1], BLACK)]
         pytest.fail("6 手之內沒有下出活四或成五")
 
+    def test_sees_five_point_beyond_the_initial_stone_extent(self, ai):
+        """連殺途中的成五點落在根節點棋子外框 2 格以外，仍要算得到。
+
+        實戰第 15 手後的局面：白 (1,3) 衝四、黑擋 (1,2)、白 (2,2) 活四，
+        其中一個成五點 (0,4) 在外框外 3 格。
+        """
+        pos = [
+            (1, -2, BLACK), (2, -2, BLACK), (3, -2, BLACK), (0, -1, BLACK),
+            (3, -1, BLACK), (-1, 0, BLACK), (0, 0, BLACK), (2, 0, BLACK),
+            (0, -2, WHITE), (1, -1, WHITE), (2, -1, WHITE), (1, 0, WHITE),
+            (4, 0, WHITE), (1, 1, WHITE), (3, 1, WHITE),
+        ]
+        open_four = pos + [(1, 3, WHITE), (1, 2, BLACK), (2, 2, WHITE)]
+        assert sorted(ai.five_points(open_four, WHITE)) == [(0, 4), (5, -1)]
+
+        found, move = ai.vcf(pos, WHITE)
+        assert found, "成五點在外框外，VCF 漏掉連殺"
+        assert move == (1, 3)
+
 
 class TestNoFalseWin:
     """保守性回歸：寧可漏殺，不可誤判必勝。"""

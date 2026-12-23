@@ -17,32 +17,17 @@ int getBoardMax(void) {
     return BOARD_MAX;
 }
 
-// 計算當前棋局的最小和最大邊界
+// 搜索範圍固定為整盤：整棵搜索樹共用根節點的範圍，
+// 依現有棋子縮小會看不到搜索途中下到範圍外的棋子
 void getBounds(int board[BOARD_MAX][BOARD_MAX], int *minX, int *maxX, int *minY, int *maxY) {
-    *minX = BOARD_MAX;
-    *maxX = 0;
-    *minY = BOARD_MAX;
-    *maxY = 0;
-    
-    for (int x = 0; x < BOARD_MAX; x++) {
-        for (int y = 0; y < BOARD_MAX; y++) {
-            if (board[y][x] != 0) {
-                if (x < *minX) *minX = x;
-                if (x > *maxX) *maxX = x;
-                if (y < *minY) *minY = y;
-                if (y > *maxY) *maxY = y;
-            }
-        }
-    }
-    
-    // 擴大邊界（棋盤為 0-indexed，下限夾在 0）
-    *minX = (*minX - 2 >= 0) ? *minX - 2 : 0;
-    *maxX = (*maxX + 2 < BOARD_MAX) ? *maxX + 2 : BOARD_MAX - 1;
-    *minY = (*minY - 2 >= 0) ? *minY - 2 : 0;
-    *maxY = (*maxY + 2 < BOARD_MAX) ? *maxY + 2 : BOARD_MAX - 1;
+    (void)board;
+    *minX = 0;
+    *maxX = BOARD_MAX - 1;
+    *minY = 0;
+    *maxY = BOARD_MAX - 1;
 }
 
-// 測試用入口：自行算邊界後跑算殺，不必隔著 aiRound 驗證 VCF
+// 測試用入口：直接在整盤上跑算殺，不必隔著 aiRound 驗證 VCF
 static int vcfProbeImpl(int board[BOARD_MAX][BOARD_MAX], int attacker, int *wx, int *wy) {
     int minX, maxX, minY, maxY;
     getBounds(board, &minX, &maxX, &minY, &maxY);
