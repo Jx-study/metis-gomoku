@@ -1,13 +1,13 @@
 {
-  "description": "玩家執黑下在禁手點時算犯規，扣一次機會。禁手點被棋子佔住後，不再顯示禁手標記",
+  "description": "玩家執黑點禁手點沒有作用。禁手點被棋子佔住後，不再顯示禁手標記",
   "board_max": 15,
   "forbidden": [[8, 7], [12, 12]],
   "steps": [
-    {"op": "choose_role", "player": 1, "expect": {"phase": "player", "round": 1, "chances": 3, "moves": [], "notice": "第一手請落子在正中心位置", "can_undo": false, "forbidden": [[8, 7], [12, 12]]}},
-    {"op": "click", "x": 7, "y": 7, "expect": {"phase": "ai", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "forbidden": []}},
-    {"op": "ai_move", "move": [7, 6], "expect": {"phase": "player", "round": 3, "chances": 3, "moves": [[7, 7, 1], [7, 6, 2]], "notice": "玩家正在下棋...", "can_undo": true, "forbidden": [[8, 7], [12, 12]]}},
-    {"op": "click", "x": 8, "y": 7, "expect": {"phase": "player", "round": 3, "chances": 2, "moves": [[7, 7, 1], [7, 6, 2]], "notice": "犯規，你還有2次機會", "can_undo": true, "forbidden": [[8, 7], [12, 12]]}},
-    {"op": "click", "x": 6, "y": 7, "expect": {"phase": "ai", "round": 4, "chances": 2, "moves": [[7, 7, 1], [7, 6, 2], [6, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "forbidden": []}},
-    {"op": "ai_move", "move": [12, 12], "expect": {"phase": "player", "round": 5, "chances": 2, "moves": [[7, 7, 1], [7, 6, 2], [6, 7, 1], [12, 12, 2]], "notice": "玩家正在下棋...，你還有2次機會", "can_undo": true, "forbidden": [[8, 7]]}}
+    {"op": "choose_role", "player": 1, "expect": {"phase": "player", "round": 1, "moves": [], "notice": "第 1 手請下在正中心", "can_undo": false, "forbidden": [[8, 7], [12, 12]]}},
+    {"op": "click", "x": 7, "y": 7, "expect": {"phase": "ai", "round": 2, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "forbidden": []}},
+    {"op": "ai_move", "move": [7, 6], "expect": {"phase": "player", "round": 3, "moves": [[7, 7, 1], [7, 6, 2]], "notice": "第 3 手請下在中心 5x5 框內", "can_undo": true, "forbidden": [[8, 7], [12, 12]]}},
+    {"op": "click", "x": 8, "y": 7, "expect": {"phase": "player", "round": 3, "moves": [[7, 7, 1], [7, 6, 2]], "notice": "第 3 手請下在中心 5x5 框內", "can_undo": true, "forbidden": [[8, 7], [12, 12]]}},
+    {"op": "click", "x": 6, "y": 7, "expect": {"phase": "ai", "round": 4, "moves": [[7, 7, 1], [7, 6, 2], [6, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "forbidden": []}},
+    {"op": "ai_move", "move": [12, 12], "expect": {"phase": "player", "round": 5, "moves": [[7, 7, 1], [7, 6, 2], [6, 7, 1], [12, 12, 2]], "notice": "玩家正在下棋...", "can_undo": true, "forbidden": [[8, 7]]}}
   ]
 }

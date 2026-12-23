@@ -19,7 +19,7 @@ A Renju-rules Gomoku game with a Python GUI and a C search engine
 
 ## Features
 
-- **Full Renju rules**: restricted opening zones and Black's double-three, double-four and overline fouls; forbidden points are marked with a grey × on Black's turn
+- **Full Renju rules**: the allowed area is framed for the first three moves; Black's double-three, double-four and overline points are forbidden and are marked with a grey × on Black's turn
 - **C search engine**: iterative-deepening Alpha-Beta, VCF threat search and a Zobrist transposition table, called from Python via ctypes
 - **Smooth game UI**: drawn with pygame-ce, with move preview, per-player clocks and AI thinking time
 - **Background search**: the AI thinks on a separate thread so the window never freezes
@@ -90,7 +90,7 @@ The in-game UI is in Traditional Chinese.
 | Double-four | One move creates two fours (including 4-3-3 and 3-3-4) |
 | Overline | Six or more in a row |
 
-- Black loses immediately on a foul
+- Black cannot play on a forbidden point; if Black has no legal point left, the game is a draw
 - If a move makes five and a foul at the same time, it is not a foul and Black wins
 - A three that cannot become an open four does not count toward a double-three
 - White has no fouls, and an overline also wins for White

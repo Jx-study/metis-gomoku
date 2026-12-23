@@ -21,7 +21,7 @@ interface Scenario {
   steps: Step[]
 }
 
-const REQUIRED = ['phase', 'round', 'chances', 'moves', 'notice', 'can_undo']
+const REQUIRED = ['phase', 'round', 'moves', 'notice', 'can_undo']
 const SCENARIO_DIR = fileURLToPath(new URL('../../src/tests/scenarios/', import.meta.url))
 const files = readdirSync(SCENARIO_DIR).filter((f) => f.endsWith('.json')).sort()
 
@@ -57,11 +57,11 @@ function observe(ctl: GameController): Expect {
   return {
     phase: ctl.phase,
     round: ctl.roundCounter,
-    chances: ctl.chances,
     moves: ctl.state.moves.map((m) => [...m]),
     notice: ctl.notice,
     can_undo: ctl.canUndo,
     ai_retry: ctl.aiRetry,
+    limit_radius: ctl.limitRadius,
     can_restart: ctl.canRestart,
     show_rules: ctl.showRules,
     forbidden: sortPoints(ctl.forbidden),

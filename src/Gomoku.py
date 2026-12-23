@@ -42,7 +42,7 @@ class const:
     BUTTON_W = 100                    # 按鈕寬
     BUTTON_H = 40                     # 按鈕高
     BUTTON_GAP = 40                   # 按鈕間距
-    BUTTON_TOP = BOARD_END + 15       # 按鈕頂緣（棋盤下方）
+    BUTTON_TOP = BOARD_END + 38       # 按鈕頂緣（棋盤下方）
     BUTTON_BOTTOM = BUTTON_TOP + BUTTON_H
     STATUS_H = 36                     # 底部狀態列高
     # 視窗需容納棋盤、其下方的按鈕列與狀態列（右側留與左側相同的邊距）
@@ -143,8 +143,14 @@ class Phase:
     OVER = "over"
 
 
-CHANCES = 3     # 玩家的開局規則/禁手犯規機會
 AI_RETRY = 3    # AI 回傳非法走法的容忍次數
+
+# 前三手限制落點，輪到玩家時提示範圍
+OPENING_HINTS = {
+    1: "第 1 手請下在正中心",
+    2: "第 2 手請下在中心 3x3 框內",
+    3: "第 3 手請下在中心 5x5 框內",
+}
 
 
 def _spawn_daemon(target):
@@ -174,7 +180,6 @@ class GameController:
         self.engine.reset()
         self.phase = Phase.ROLE_SELECT
         self.player = self.ai = None
-        self.chances = CHANCES
         self.ai_retry = AI_RETRY
         self.forbidden = set()
         self.win_line = []
@@ -199,6 +204,21 @@ class GameController:
     def can_restart(self):
         return self.phase != Phase.AI
 
+    # 玩家這一手受限的方框半徑，畫面據此標出範圍；None 表示不標
+    @property
+    def limit_radius(self):
+        return self.state.opening_box_radius() if self.phase == Phase.PLAYER else None
+
+    # 玩家可以落子的格子，落子預覽與點擊共用
+    def can_place(self, x, y):
+        return (self.phase == Phase.PLAYER and not self.show_rules
+                and self._is_open(x, y))
+
+    def _is_open(self, x, y):
+        return (self.state.in_bounds(x, y) and self.state.is_empty(x, y)
+                and not self.state.violates_opening_rule(x, y)
+                and (x, y) not in self.forbidden)
+
     def choose_role(self, player):
         if self.phase != Phase.ROLE_SELECT:
             return
@@ -208,18 +228,19 @@ class GameController:
     def next_turn(self):
         self.turn_start = self.clock()
         self.forbidden = set()
-        # 盤面下滿、無人連五：和局；已無空格時 aiRound 找不到走法會被誤判成犯規
+        # 盤面下滿、無人連五：和局；已無空格時不能再啟動 AI 搜索
         if len(self.state.moves) == const.BOARD_MAX * const.BOARD_MAX:
             self._finish("棋盤下滿，和局!")
         elif self.state.current_player == self.ai:
             self._start_ai()
         else:
             self.phase = Phase.PLAYER
-            self.notice = "第一手請落子在正中心位置" if self.roundCounter == 1 else "玩家正在下棋..."
-            if self.chances < CHANCES:
-                self.notice += f"，你還有{self.chances}次機會"
+            self.notice = OPENING_HINTS.get(self.roundCounter, "玩家正在下棋...")
             if self.player == 1:
                 self.forbidden = self.engine.forbidden_points(self.state.board)
+                n = const.BOARD_MAX
+                if not any(self._is_open(x, y) for y in range(n) for x in range(n)):
+                    self._finish("黑棋沒有可以下的位置，和局!")
 
     def _start_ai(self):
         self.phase = Phase.AI
@@ -257,17 +278,9 @@ class GameController:
         self.next_turn()
 
     def click(self, x, y):
-        if self.phase != Phase.PLAYER or self.show_rules:
-            return
-        if self.state.play(x, y, self.player):
+        if self.can_place(x, y) and self.state.play(x, y, self.player):
             print(f"Player Move: ({x}, {y})")
             self._commit(x, y, self.player)
-            return
-        self.chances -= 1
-        if self.chances == 0:
-            self._finish("AI勝利!")
-        else:
-            self.notice = f"犯規，你還有{self.chances}次機會"
 
     def click_off_board(self):
         if self.phase == Phase.PLAYER and not self.show_rules:
@@ -281,14 +294,14 @@ class GameController:
         if x is None:
             self._finish("AI 無法下棋，遊戲中止")
             return
-        # 哨兵值：無合法走法（例如僅存空格對黑棋是禁手），判和不判犯規
+        # 哨兵值：無合法走法（例如僅存空格對黑棋是禁手），判和局
         if (x, y) == (-1, -1):
             self._finish("AI 無合法走法，和局!")
             return
         if self.state.play(x, y, self.ai):
             self._commit(x, y, self.ai)
             return
-        # AI 回傳非法座標不是玩家犯規，不能扣玩家的機會
+        # AI 回傳非法座標時重新搜索，次數用完才中止
         self.ai_retry -= 1
         print(f"[BUG] AI returned invalid move ({x}, {y}) at round {self.roundCounter}")
         if self.ai_retry == 0:
@@ -307,7 +320,6 @@ class GameController:
         del self.move_times[-undone:]
         self.win_line = []
         # 從終局悔回來時計數可能已歸零，不還原的話 == 0 的判定永遠不再成立
-        self.chances = max(self.chances, 1)
         self.ai_retry = AI_RETRY
         self.next_turn()
 

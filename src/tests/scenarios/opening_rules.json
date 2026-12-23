@@ -1,15 +1,15 @@
 {
-  "description": "前三手只能下在指定範圍：第 1 手在正中心，第 2 手在中心 3x3，第 3 手在中心 5x5。玩家超出範圍算犯規，AI 超出範圍要重下",
+  "description": "前三手只能下在指定範圍：第 1 手在正中心，第 2 手在中心 3x3，第 3 手在中心 5x5。玩家點範圍外沒有作用，AI 超出範圍要重下。限制只在玩家回合標出",
   "board_max": 15,
   "steps": [
-    {"op": "choose_role", "player": 1, "expect": {"phase": "player", "round": 1, "chances": 3, "moves": [], "notice": "第一手請落子在正中心位置", "can_undo": false, "ai_retry": 3}},
-    {"op": "click", "x": 6, "y": 6, "expect": {"phase": "player", "round": 1, "chances": 2, "moves": [], "notice": "犯規，你還有2次機會", "can_undo": false, "ai_retry": 3}},
-    {"op": "click", "x": 7, "y": 7, "expect": {"phase": "ai", "round": 2, "chances": 2, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 3}},
-    {"op": "ai_move", "move": [9, 9], "expect": {"phase": "ai", "round": 2, "chances": 2, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 2}},
-    {"op": "ai_move", "move": [8, 8], "expect": {"phase": "player", "round": 3, "chances": 2, "moves": [[7, 7, 1], [8, 8, 2]], "notice": "玩家正在下棋...，你還有2次機會", "can_undo": true, "ai_retry": 2}},
-    {"op": "click", "x": 10, "y": 10, "expect": {"phase": "player", "round": 3, "chances": 1, "moves": [[7, 7, 1], [8, 8, 2]], "notice": "犯規，你還有1次機會", "can_undo": true, "ai_retry": 2}},
-    {"op": "click", "x": 9, "y": 9, "expect": {"phase": "ai", "round": 4, "chances": 1, "moves": [[7, 7, 1], [8, 8, 2], [9, 9, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 2}},
-    {"op": "ai_move", "move": [3, 3], "expect": {"phase": "player", "round": 5, "chances": 1, "moves": [[7, 7, 1], [8, 8, 2], [9, 9, 1], [3, 3, 2]], "notice": "玩家正在下棋...，你還有1次機會", "can_undo": true, "ai_retry": 2}},
-    {"op": "click", "x": 12, "y": 12, "expect": {"phase": "ai", "round": 6, "chances": 1, "moves": [[7, 7, 1], [8, 8, 2], [9, 9, 1], [3, 3, 2], [12, 12, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 2}}
+    {"op": "choose_role", "player": 1, "expect": {"phase": "player", "round": 1, "moves": [], "notice": "第 1 手請下在正中心", "can_undo": false, "ai_retry": 3, "limit_radius": 0}},
+    {"op": "click", "x": 6, "y": 6, "expect": {"phase": "player", "round": 1, "moves": [], "notice": "第 1 手請下在正中心", "can_undo": false, "ai_retry": 3, "limit_radius": 0}},
+    {"op": "click", "x": 7, "y": 7, "expect": {"phase": "ai", "round": 2, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 3, "limit_radius": null}},
+    {"op": "ai_move", "move": [9, 9], "expect": {"phase": "ai", "round": 2, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 2, "limit_radius": null}},
+    {"op": "ai_move", "move": [8, 8], "expect": {"phase": "player", "round": 3, "moves": [[7, 7, 1], [8, 8, 2]], "notice": "第 3 手請下在中心 5x5 框內", "can_undo": true, "ai_retry": 2, "limit_radius": 2}},
+    {"op": "click", "x": 10, "y": 10, "expect": {"phase": "player", "round": 3, "moves": [[7, 7, 1], [8, 8, 2]], "notice": "第 3 手請下在中心 5x5 框內", "can_undo": true, "ai_retry": 2, "limit_radius": 2}},
+    {"op": "click", "x": 9, "y": 9, "expect": {"phase": "ai", "round": 4, "moves": [[7, 7, 1], [8, 8, 2], [9, 9, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 2, "limit_radius": null}},
+    {"op": "ai_move", "move": [3, 3], "expect": {"phase": "player", "round": 5, "moves": [[7, 7, 1], [8, 8, 2], [9, 9, 1], [3, 3, 2]], "notice": "玩家正在下棋...", "can_undo": true, "ai_retry": 2, "limit_radius": null}},
+    {"op": "click", "x": 12, "y": 12, "expect": {"phase": "ai", "round": 6, "moves": [[7, 7, 1], [8, 8, 2], [9, 9, 1], [3, 3, 2], [12, 12, 1]], "notice": "AI正在下棋...", "can_undo": false, "ai_retry": 2, "limit_radius": null}}
   ]
 }

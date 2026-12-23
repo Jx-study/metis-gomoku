@@ -20,8 +20,8 @@ SRC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCENARIO_DIR = Path(__file__).resolve().parent / "scenarios"
 SCENARIOS = sorted(SCENARIO_DIR.glob("*.json"))
 
-# 每步 expect 必填的欄位；其餘欄位（ai_retry、forbidden、win_line、can_restart、show_rules）有寫才比
-REQUIRED = ("phase", "round", "chances", "moves", "notice", "can_undo")
+# 每步 expect 必填的欄位；其餘欄位（ai_retry、limit_radius、forbidden、win_line、can_restart、show_rules）有寫才比
+REQUIRED = ("phase", "round", "moves", "notice", "can_undo")
 
 
 @pytest.fixture(scope="module")
@@ -64,11 +64,11 @@ def observe(ctl):
     return {
         "phase": ctl.phase,
         "round": ctl.roundCounter,
-        "chances": ctl.chances,
         "moves": [list(m) for m in ctl.state.moves],
         "notice": ctl.notice,
         "can_undo": ctl.can_undo,
         "ai_retry": ctl.ai_retry,
+        "limit_radius": ctl.limit_radius,
         "can_restart": ctl.can_restart,
         "show_rules": ctl.show_rules,
         "forbidden": sorted([x, y] for x, y in ctl.forbidden),

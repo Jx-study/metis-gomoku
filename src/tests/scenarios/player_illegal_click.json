@@ -1,0 +1,17 @@
+{
+  "description": "玩家點範圍外或已有棋子的格子都沒有作用，點幾次都不影響對局，之後仍可正常落子",
+  "board_max": 15,
+  "steps": [
+    {"op": "choose_role", "player": 1, "expect": {"phase": "player", "round": 1, "moves": [], "notice": "第 1 手請下在正中心", "can_undo": false}},
+    {"op": "click", "x": 0, "y": 0, "expect": {"phase": "player", "round": 1, "moves": [], "notice": "第 1 手請下在正中心", "can_undo": false}},
+    {"op": "click", "x": 1, "y": 0, "expect": {"phase": "player", "round": 1, "moves": [], "notice": "第 1 手請下在正中心", "can_undo": false}},
+    {"op": "click", "x": 2, "y": 0, "expect": {"phase": "player", "round": 1, "moves": [], "notice": "第 1 手請下在正中心", "can_undo": false}},
+    {"op": "click", "x": 3, "y": 0, "expect": {"phase": "player", "round": 1, "moves": [], "notice": "第 1 手請下在正中心", "can_undo": false}},
+    {"op": "click", "x": 7, "y": 7, "expect": {"phase": "ai", "round": 2, "moves": [[7, 7, 1]], "notice": "AI正在下棋...", "can_undo": false}},
+    {"op": "ai_move", "move": [7, 6], "expect": {"phase": "player", "round": 3, "moves": [[7, 7, 1], [7, 6, 2]], "notice": "第 3 手請下在中心 5x5 框內", "can_undo": true}},
+    {"op": "click", "x": 7, "y": 7, "expect": {"phase": "player", "round": 3, "moves": [[7, 7, 1], [7, 6, 2]], "notice": "第 3 手請下在中心 5x5 框內", "can_undo": true}},
+    {"op": "click", "x": 7, "y": 6, "expect": {"phase": "player", "round": 3, "moves": [[7, 7, 1], [7, 6, 2]], "notice": "第 3 手請下在中心 5x5 框內", "can_undo": true}},
+    {"op": "click", "x": 0, "y": 0, "expect": {"phase": "player", "round": 3, "moves": [[7, 7, 1], [7, 6, 2]], "notice": "第 3 手請下在中心 5x5 框內", "can_undo": true}},
+    {"op": "click", "x": 8, "y": 7, "expect": {"phase": "ai", "round": 4, "moves": [[7, 7, 1], [7, 6, 2], [8, 7, 1]], "notice": "AI正在下棋...", "can_undo": false}}
+  ]
+}

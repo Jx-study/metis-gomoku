@@ -11,8 +11,14 @@ export const Phase = {
 } as const
 export type Phase = (typeof Phase)[keyof typeof Phase]
 
-export const CHANCES = 3    // 玩家的開局規則/禁手犯規機會
 export const AI_RETRY = 3   // AI 回傳非法走法的容忍次數
+
+// 前三手限制落點，輪到玩家時提示範圍
+const OPENING_HINTS: Record<number, string> = {
+  1: '第 1 手請下在正中心',
+  2: '第 2 手請下在中心 3x3 框內',
+  3: '第 3 手請下在中心 5x5 框內',
+}
 
 // engine.ts 的 Engine 符合這個介面，測試可換成假引擎
 export interface GameEngine {
@@ -48,7 +54,6 @@ export class GameController {
   phase: Phase = Phase.ROLE_SELECT
   player: number | null = null
   ai: number | null = null
-  chances = CHANCES
   aiRetry = AI_RETRY
   forbidden: Point[] = []     // 畫面上的禁手標記，只在玩家執黑的回合計算
   winLine: Point[] = []
@@ -92,11 +97,14 @@ export class GameController {
     return this.phase !== Phase.AI
   }
 
-  // 可以顯示落子預覽的格子；點其他格子仍會送進 click，由它判定犯規
+  // 玩家這一手受限的方框半徑，畫面據此標出範圍；null 表示不標
+  get limitRadius(): number | null {
+    return this.phase === Phase.PLAYER ? this.state.openingBoxRadius() : null
+  }
+
+  // 玩家可以落子的格子，落子預覽與點擊共用
   canPlace(x: number, y: number): boolean {
-    return this.phase === Phase.PLAYER && !this.showRules
-      && this.state.isEmpty(x, y) && !this.state.violatesOpeningRule(x, y)
-      && !this.forbidden.some(([fx, fy]) => fx === x && fy === y)
+    return this.phase === Phase.PLAYER && !this.showRules && this.isOpen(x, y)
   }
 
   // 給 React 的 useSyncExternalStore：每個操作結束後通知一次
@@ -123,14 +131,9 @@ export class GameController {
 
   click(x: number, y: number): Promise<void> {
     return this.enqueue(async () => {
-      if (this.phase !== Phase.PLAYER || this.showRules) return
-      if (this.state.play(x, y, this.player!)) {
+      if (this.canPlace(x, y) && this.state.play(x, y, this.player!)) {
         await this.commit(x, y, this.player!)
-        return
       }
-      this.chances -= 1
-      if (this.chances === 0) this.finish('AI勝利!')
-      else this.notice = `犯規，你還有${this.chances}次機會`
     })
   }
 
@@ -152,7 +155,6 @@ export class GameController {
       this.moveTimes.splice(this.moveTimes.length - undone)
       this.winLine = []
       // 從終局悔回來時計數可能已歸零，不還原的話 === 0 的判定永遠不再成立
-      this.chances = Math.max(this.chances, 1)
       this.aiRetry = AI_RETRY
       await this.nextTurn()
     })
@@ -190,7 +192,6 @@ export class GameController {
     this.state.reset()
     this.phase = Phase.ROLE_SELECT
     this.player = this.ai = null
-    this.chances = CHANCES
     this.aiRetry = AI_RETRY
     this.forbidden = []
     this.blackForbidden = new Set()
@@ -219,7 +220,7 @@ export class GameController {
     this.turnStart = this.clock()
     this.forbidden = []
     const n = this.state.boardMax
-    // 盤面下滿、無人連五：和局；已無空格時 aiRound 找不到走法會被誤判成犯規
+    // 盤面下滿、無人連五：和局；已無空格時不能再啟動 AI 搜索
     if (this.state.moves.length === n * n) {
       this.finish('棋盤下滿，和局!')
       return
@@ -234,8 +235,16 @@ export class GameController {
       return
     }
     this.phase = Phase.PLAYER
-    this.notice = this.roundCounter === 1 ? '第一手請落子在正中心位置' : '玩家正在下棋...'
-    if (this.chances < CHANCES) this.notice += `，你還有${this.chances}次機會`
+    this.notice = OPENING_HINTS[this.roundCounter] ?? '玩家正在下棋...'
+    if (this.player === BLACK && !this.state.board.some((row, y) => row.some((_, x) => this.isOpen(x, y)))) {
+      this.finish('黑棋沒有可以下的位置，和局!')
+    }
+  }
+
+  private isOpen(x: number, y: number): boolean {
+    return this.state.inBounds(x, y) && this.state.isEmpty(x, y)
+      && !this.state.violatesOpeningRule(x, y)
+      && !this.forbidden.some(([fx, fy]) => fx === x && fy === y)
   }
 
   // 搜索不排進 chain，否則思考中規則說明等操作也要等搜索結束
@@ -260,7 +269,7 @@ export class GameController {
       return
     }
     const [x, y] = move
-    // 哨兵值：無合法走法（例如僅存空格對黑棋是禁手），判和不判犯規
+    // 哨兵值：無合法走法（例如僅存空格對黑棋是禁手），判和局
     if (x === -1 && y === -1) {
       this.finish('AI 無合法走法，和局!')
       return
@@ -269,7 +278,7 @@ export class GameController {
       await this.commit(x, y, this.ai!)
       return
     }
-    // AI 回傳非法座標不是玩家犯規，不能扣玩家的機會
+    // AI 回傳非法座標時重新搜索，次數用完才中止
     this.aiRetry -= 1
     console.warn(`[BUG] AI returned invalid move (${x}, ${y}) at round ${this.roundCounter}`)
     if (this.aiRetry === 0) this.finish('AI 無法產生合法走法，遊戲中止')

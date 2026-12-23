@@ -2,15 +2,15 @@
   "description": "AI 執黑連成五子後獲勝，畫面標出五連線，並顯示 AI 用了幾手",
   "board_max": 15,
   "steps": [
-    {"op": "choose_role", "player": 2, "expect": {"phase": "ai", "round": 1, "chances": 3, "moves": [], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
-    {"op": "ai_move", "move": [7, 7], "expect": {"phase": "player", "round": 2, "chances": 3, "moves": [[7, 7, 1]], "notice": "玩家正在下棋...", "can_undo": false, "win_line": []}},
-    {"op": "click", "x": 8, "y": 8, "expect": {"phase": "ai", "round": 3, "chances": 3, "moves": [[7, 7, 1], [8, 8, 2]], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
-    {"op": "ai_move", "move": [7, 6], "expect": {"phase": "player", "round": 4, "chances": 3, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1]], "notice": "玩家正在下棋...", "can_undo": true, "win_line": []}},
-    {"op": "click", "x": 0, "y": 0, "expect": {"phase": "ai", "round": 5, "chances": 3, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1], [0, 0, 2]], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
-    {"op": "ai_move", "move": [7, 5], "expect": {"phase": "player", "round": 6, "chances": 3, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1], [0, 0, 2], [7, 5, 1]], "notice": "玩家正在下棋...", "can_undo": true, "win_line": []}},
-    {"op": "click", "x": 0, "y": 1, "expect": {"phase": "ai", "round": 7, "chances": 3, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1], [0, 0, 2], [7, 5, 1], [0, 1, 2]], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
-    {"op": "ai_move", "move": [7, 4], "expect": {"phase": "player", "round": 8, "chances": 3, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1], [0, 0, 2], [7, 5, 1], [0, 1, 2], [7, 4, 1]], "notice": "玩家正在下棋...", "can_undo": true, "win_line": []}},
-    {"op": "click", "x": 0, "y": 2, "expect": {"phase": "ai", "round": 9, "chances": 3, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1], [0, 0, 2], [7, 5, 1], [0, 1, 2], [7, 4, 1], [0, 2, 2]], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
-    {"op": "ai_move", "move": [7, 3], "expect": {"phase": "over", "round": 10, "chances": 3, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1], [0, 0, 2], [7, 5, 1], [0, 1, 2], [7, 4, 1], [0, 2, 2], [7, 3, 1]], "notice": "AI花了5手才勝利!", "can_undo": true, "win_line": [[7, 3], [7, 4], [7, 5], [7, 6], [7, 7]]}}
+    {"op": "choose_role", "player": 2, "expect": {"phase": "ai", "round": 1, "moves": [], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
+    {"op": "ai_move", "move": [7, 7], "expect": {"phase": "player", "round": 2, "moves": [[7, 7, 1]], "notice": "第 2 手請下在中心 3x3 框內", "can_undo": false, "win_line": []}},
+    {"op": "click", "x": 8, "y": 8, "expect": {"phase": "ai", "round": 3, "moves": [[7, 7, 1], [8, 8, 2]], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
+    {"op": "ai_move", "move": [7, 6], "expect": {"phase": "player", "round": 4, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1]], "notice": "玩家正在下棋...", "can_undo": true, "win_line": []}},
+    {"op": "click", "x": 0, "y": 0, "expect": {"phase": "ai", "round": 5, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1], [0, 0, 2]], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
+    {"op": "ai_move", "move": [7, 5], "expect": {"phase": "player", "round": 6, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1], [0, 0, 2], [7, 5, 1]], "notice": "玩家正在下棋...", "can_undo": true, "win_line": []}},
+    {"op": "click", "x": 0, "y": 1, "expect": {"phase": "ai", "round": 7, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1], [0, 0, 2], [7, 5, 1], [0, 1, 2]], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
+    {"op": "ai_move", "move": [7, 4], "expect": {"phase": "player", "round": 8, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1], [0, 0, 2], [7, 5, 1], [0, 1, 2], [7, 4, 1]], "notice": "玩家正在下棋...", "can_undo": true, "win_line": []}},
+    {"op": "click", "x": 0, "y": 2, "expect": {"phase": "ai", "round": 9, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1], [0, 0, 2], [7, 5, 1], [0, 1, 2], [7, 4, 1], [0, 2, 2]], "notice": "AI正在下棋...", "can_undo": false, "win_line": []}},
+    {"op": "ai_move", "move": [7, 3], "expect": {"phase": "over", "round": 10, "moves": [[7, 7, 1], [8, 8, 2], [7, 6, 1], [0, 0, 2], [7, 5, 1], [0, 1, 2], [7, 4, 1], [0, 2, 2], [7, 3, 1]], "notice": "AI花了5手才勝利!", "can_undo": true, "win_line": [[7, 3], [7, 4], [7, 5], [7, 6], [7, 7]]}}
   ]
 }

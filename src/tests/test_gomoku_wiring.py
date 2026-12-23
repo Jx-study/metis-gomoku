@@ -226,24 +226,37 @@ class TestRestart:
         assert h.engine.resets == 2
 
 
-class TestFouls:
-    def test_player_three_fouls_loses(self, gomoku, make, mid):
+class TestIllegalMoves:
+    def test_player_illegal_click_is_ignored(self, gomoku, make, mid):
         h = make()
         h.ctl.choose_role(1)
-        h.ctl.click(0, 0)                   # 第一手不在天元
-        assert h.ctl.notice == "犯規，你還有2次機會"
-        h.ctl.click(0, 0)
-        h.ctl.click(0, 0)
-        assert h.ctl.phase == gomoku.Phase.OVER
-        assert h.ctl.notice == "AI勝利!"
+        for _ in range(5):
+            h.ctl.click(0, 0)               # 第一手不在天元
+        assert h.ctl.state.moves == []
+        assert h.ctl.phase == gomoku.Phase.PLAYER
+        assert h.ctl.notice == gomoku.OPENING_HINTS[1]
 
-    def test_ai_invalid_move_does_not_cost_player_chance(self, gomoku, make, mid):
-        """AI 自己回傳非法座標不能扣玩家機會，否則會變成「AI 犯規卻判 AI 勝」。"""
+    def test_player_click_on_forbidden_point_is_ignored(self, make, mid):
+        h = make(script=[(mid, mid - 1)])
+        h.engine.forbidden = {(mid + 1, mid)}
+        h.ctl.choose_role(1)
+        h.ctl.click(mid, mid)
+        h.run_ai()
+        assert h.ctl.can_place(mid + 1, mid) is False
+        h.ctl.click(mid + 1, mid)
+        assert len(h.ctl.state.moves) == 2
+
+    def test_can_place_rejects_out_of_bounds(self, make):
+        h = make()
+        h.ctl.choose_role(1)
+        assert h.ctl.can_place(-1, 0) is False
+        assert h.ctl.can_place(0, 999) is False
+
+    def test_ai_retries_after_invalid_move(self, gomoku, make, mid):
         h = make(script=[(mid, mid), (mid, mid - 1)])
         h.ctl.choose_role(1)
         h.ctl.click(mid, mid)
         h.run_ai()                          # 撞到已有棋子
-        assert h.ctl.chances == 3
         assert h.ctl.phase == gomoku.Phase.AI
         h.run_ai()
         assert h.ctl.state.moves[-1] == (mid, mid - 1, 2)
@@ -256,21 +269,6 @@ class TestFouls:
             h.run_ai()
         assert h.ctl.phase == gomoku.Phase.OVER
         assert h.ctl.notice == "AI 無法產生合法走法，遊戲中止"
-
-    def test_undo_after_foul_loss_restores_a_chance(self, gomoku, make, mid):
-        """犯規判負後悔棋，機會若停在 0，之後再犯規會變成負數且永不判負。"""
-        h = make(script=[(mid, mid - 1), (mid + 1, mid - 1)])
-        h.ctl.choose_role(1)
-        h.ctl.click(mid, mid)
-        h.run_ai()
-        for _ in range(3):
-            h.ctl.click(mid, mid)               # 已有棋子
-        assert h.ctl.phase == gomoku.Phase.OVER
-        h.ctl.undo()
-        assert h.ctl.chances == 1
-        assert h.ctl.notice == "第一手請落子在正中心位置，你還有1次機會"
-        h.ctl.click(0, 0)                       # 第一手不在天元
-        assert h.ctl.phase == gomoku.Phase.OVER
 
     def test_undo_after_ai_abort_resets_retry(self, gomoku, make, mid):
         """AI 連續非法判中止後悔棋，重試次數若停在 0 會無限重開搜索。"""
