@@ -9,6 +9,10 @@
 #include "boardstate.h"
 #include "vcf.h"
 
+#define ASPIRATION_WINDOW 2000        // 根節點窄窗的半寬
+#define DECIDED_SCORE 9000000         // 絕對值不低於此值視為勝負已定，不是靜態評估
+#define FUTILITY_BONUS 1000           // 深度 1 時，假設走子方再下一手至少增加的分數
+
 static long long nodeLimit = 0;       // 0 表示不限
 static long long searchNodes = 0;
 static bool searchStopped = false;    // 設起後整棵搜索逐層退出，不再寫置換表
@@ -104,6 +108,15 @@ static int miniMax(int board[BOARD_MAX][BOARD_MAX], int depth, bool isMaximizing
     // flag 必須對照實際搜索用的視窗：TT 命中會收窄 alpha/beta
     // 用收窄前的邊界會把上界誤存成 'E'，覆蓋更深的正確 entry
     int alphaOrig = alpha, betaOrig = beta;
+
+    // Reverse futility：靜態評估加上一手的增益已越過邊界，不必生成候選
+    if (depth == 1) {
+        int staticScore = evaluate(board, minX, maxX, minY, maxY, ai);
+        if (staticScore > -DECIDED_SCORE && staticScore < DECIDED_SCORE) {
+            if (isMaximizing && beta != INT_MAX && staticScore + FUTILITY_BONUS >= beta) return staticScore + FUTILITY_BONUS;
+            if (!isMaximizing && alpha != INT_MIN && staticScore - FUTILITY_BONUS <= alpha) return staticScore - FUTILITY_BONUS;
+        }
+    }
 
     int bestScore = isMaximizing ? INT_MIN : INT_MAX;
     int moveCount = 0;
@@ -201,36 +214,53 @@ static void findBestMoveImpl(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *b
 
     // 最後一個與 maxDepth 同奇偶的完成層：葉節點輪到誰下不同，分數不能互換
     int parityX = -1, parityY = -1, parityDepth = 0;
+    int scores[MAX_DEPTH + 2];  // 各完成層的分數
     for (int d = 1; d <= maxDepth; d++) {
         rootDepth = d;
-        int bestScore = INT_MIN;
-        int bestIdx = 0;
-        int alpha = INT_MIN;
-        for (int i = 0; i < count; i++) {
-            int x = moves[i].x, y = moves[i].y;
-            placeStone(board, x, y, ai);
-            updateZobristKey(x,y,ai);
-            // PVS：同 miniMax；子節點無合法走法時 alpha 會到 INT_MAX，此時不可再加 1
-            int score;
-            bool needFull = (i == 0 || alpha == INT_MAX);
-            if (!needFull) {
-                score = miniMax(board, d-1, false, 3 - ai, ai, alpha, alpha + 1, minX, maxX, minY, maxY);
-                needFull = score > alpha && !searchStopped;
-            }
-            if (needFull) score = miniMax(board, d-1, false, 3 - ai, ai, alpha, INT_MAX, minX, maxX, minY, maxY);
-            updateZobristKey(x,y,ai);
-            removeStone(board, x, y);
-            if (searchStopped) break;
+        // Aspiration：以同奇偶的前一層分數為中心開窄窗，勝負已定的分數不開
+        int lo = INT_MIN, hi = INT_MAX;
+        if (d > 2 && scores[d - 2] > -DECIDED_SCORE && scores[d - 2] < DECIDED_SCORE) {
+            lo = scores[d - 2] - ASPIRATION_WINDOW;
+            hi = scores[d - 2] + ASPIRATION_WINDOW;
+        }
+        int bestScore, bestIdx;
+        while (true) {
+            bestScore = INT_MIN;
+            bestIdx = 0;
+            int alpha = lo;
+            for (int i = 0; i < count; i++) {
+                int x = moves[i].x, y = moves[i].y;
+                placeStone(board, x, y, ai);
+                updateZobristKey(x,y,ai);
+                // PVS：同 miniMax；子節點無合法走法時 alpha 會到 INT_MAX，此時不可再加 1
+                int score;
+                bool needFull = (i == 0 || alpha == INT_MAX);
+                if (!needFull) {
+                    score = miniMax(board, d-1, false, 3 - ai, ai, alpha, alpha + 1, minX, maxX, minY, maxY);
+                    needFull = score > alpha && score < hi && !searchStopped;
+                }
+                if (needFull) score = miniMax(board, d-1, false, 3 - ai, ai, alpha, hi, minX, maxX, minY, maxY);
+                updateZobristKey(x,y,ai);
+                removeStone(board, x, y);
+                if (searchStopped) break;
 
-            //printf("d=%d %d(x:%d,y:%d)--->%d\n",d,score,x,y,moves[i].score);
-            if (score > bestScore) {
-                bestScore = score;
-                bestIdx = i;
+                //printf("d=%d %d(x:%d,y:%d)--->%d\n",d,score,x,y,moves[i].score);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestIdx = i;
+                }
+                if (bestScore > alpha) alpha = bestScore;
+                if (hi != INT_MAX && bestScore >= hi) break;
             }
-            if (bestScore > alpha) alpha = bestScore;
+            if (searchStopped) break;
+            // 分數落在窗外只是界，放寬失敗的一側重搜
+            if (lo != INT_MIN && bestScore <= lo) lo = INT_MIN;
+            else if (hi != INT_MAX && bestScore >= hi) hi = INT_MAX;
+            else break;
         }
         // 未完成的層整層丟棄
         if (searchStopped) break;
+        scores[d] = bestScore;
         // 把本層最佳走法移到候選首位（其餘保持相對順序），供下一層優先搜索
         Move best = moves[bestIdx];
         memmove(&moves[1], &moves[0], bestIdx * sizeof(Move));
