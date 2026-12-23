@@ -86,12 +86,12 @@ def judge(board, x, y, p):
     禁手判負的局會被記錄下來（見 main 的 fouls 統計），建議抽樣人工複核
     兩邊判定是否一致。不一致會產生假性敗局，污染勝率。
     """
-    for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):
-        n = line_len(board, x, y, dx, dy, p)
-        if n == 5 or (n > 5 and p == 2):
-            return 'win'
-        if n > 5 and p == 1:
-            return 'foul'
+    lens = [line_len(board, x, y, dx, dy, p) for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1))]
+    # 黑棋同一手成五與長連時，成五優先
+    if 5 in lens:
+        return 'win'
+    if max(lens) > 5:
+        return 'win' if p == 2 else 'foul'
     return None
 
 
