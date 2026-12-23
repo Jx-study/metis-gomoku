@@ -226,6 +226,20 @@ class TestVcfFindsForcedWin:
         assert found, "成五點在外框外，VCF 漏掉連殺"
         assert move == (1, 3)
 
+    def test_sees_five_point_beyond_extent_in_late_game(self, ai):
+        """同上，實戰第 49 手後的局面：成五點 (13,4) 在棋子外框 2 格以外。"""
+        game = [
+            (7, 7), (6, 6), (8, 6), (6, 8), (7, 5), (6, 4), (6, 7), (8, 7), (7, 8), (7, 6),
+            (5, 6), (8, 9), (6, 5), (5, 5), (7, 4), (8, 3), (4, 7), (3, 8), (4, 6), (4, 5),
+            (9, 5), (10, 4), (4, 9), (4, 8), (5, 8), (3, 6), (2, 11), (3, 10), (3, 9), (2, 9),
+            (8, 5), (10, 5), (6, 3), (9, 6), (5, 7), (3, 7), (5, 9), (5, 10), (4, 1), (5, 2),
+            (1, 8), (10, 6), (6, 9), (7, 9), (10, 7), (10, 3), (10, 2), (9, 4), (7, 2),
+        ]
+        pos = [(x - 7, y - 7, WHITE if i % 2 else BLACK) for i, (x, y) in enumerate(game)]
+        found, move = ai.vcf(pos, WHITE)
+        assert found, "成五點在外框外，VCF 漏掉連殺"
+        assert move == (12 - 7, 3 - 7)
+
 
 class TestNoFalseWin:
     """保守性回歸：寧可漏殺，不可誤判必勝。"""
