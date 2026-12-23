@@ -71,9 +71,12 @@ class TestHitTest:
         assert ui.role_at(layout, rects[1].center) == 1
         assert ui.role_at(layout, rects[2].center) == 2
         assert ui.role_at(layout, (0, 0)) is None
+        assert ui.role_at(layout, rects[1].topleft) is None   # 圓形外的角落
+        assert not rects[1].colliderect(rects[2])
 
     def test_buttons_do_not_overlap_board(self, ui, layout):
-        board = pygame.Rect(layout.MARGIN, layout.MARGIN, layout.LEN, layout.LEN)
+        board = ui.board_frame_rect(layout)
+        board.height += ui.BOARD_SIDE_H
         assert not any(r.colliderect(board) for r in ui.button_rects(layout).values())
 
 
@@ -174,6 +177,23 @@ class TestOpeningLimit:
         assert renderer.hover_cell(ctl, pos) is None
 
 
+class TestStatusClocks:
+    def _active(self, ui, renderer, layout):
+        import theme
+        return [player for player, rect in ui.clock_rects(layout).items()
+                if tuple(renderer.screen.get_at((rect.left + 3, rect.centery)))[:3] == theme.ACTIVE_BG]
+
+    def test_highlights_side_to_move(self, ui, renderer, ctl, layout):
+        renderer.draw_frame(ctl, (0, 0))
+        assert self._active(ui, renderer, layout) == []       # 還在選角色
+        ctl.choose_role(1)
+        renderer.draw_frame(ctl, (0, 0))
+        assert self._active(ui, renderer, layout) == [1]
+        ctl.click(layout.MIDPOINT_X, layout.MIDPOINT_Y)
+        renderer.draw_frame(ctl, (0, 0))
+        assert self._active(ui, renderer, layout) == [2]
+
+
 class TestFont:
     def test_bundled_font_exists(self, ui, gomoku):
         assert os.path.isfile(os.path.join(gomoku._base_dir(), ui.FONT_FILE))
@@ -186,6 +206,11 @@ class TestFont:
         import subset_font
         missing = sorted(c for c in subset_font.ui_characters() if ord(c) not in cmap)
         assert missing == []
+
+    def test_bold_font_covers_role_labels(self, ui, gomoku):
+        from fontTools.ttLib import TTFont
+        cmap = TTFont(os.path.join(gomoku._base_dir(), ui.BOLD_FONT_FILE)).getBestCmap()
+        assert not [c for main, _sub in ui.ROLE_LABELS.values() for c in main if ord(c) not in cmap]
 
 
 class TestDispatch:

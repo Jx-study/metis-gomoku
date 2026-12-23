@@ -42,7 +42,7 @@ class const:
     BUTTON_W = 100                    # 按鈕寬
     BUTTON_H = 40                     # 按鈕高
     BUTTON_GAP = 40                   # 按鈕間距
-    BUTTON_TOP = BOARD_END + 15       # 按鈕頂緣（棋盤下方）
+    BUTTON_TOP = BOARD_END + 38       # 按鈕頂緣（棋盤下方）
     BUTTON_BOTTOM = BUTTON_TOP + BUTTON_H
     STATUS_H = 36                     # 底部狀態列高
     # 視窗需容納棋盤、其下方的按鈕列與狀態列（右側留與左側相同的邊距）

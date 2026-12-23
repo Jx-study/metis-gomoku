@@ -17,7 +17,8 @@ LIB_BY_SYSTEM = {"Windows": "ai.dll", "Linux": "ai.so", "Darwin": "ai.dylib"}
 
 # 資料檔與共享庫在 CArchive 頂層，純 Python 模組在 PYZ 內
 REQUIRED_FILES = (LIB_BY_SYSTEM[platform.system()], "200w.gif",
-                  "assets/fonts/NotoSansTC-Subset.ttf", "assets/fonts/OFL.txt")
+                  "assets/fonts/NotoSansTC-Subset.ttf", "assets/fonts/NotoSansTC-Bold-Subset.ttf",
+                  "assets/fonts/OFL.txt")
 REQUIRED_MODULES = ("game_state", "gomoku_ui", "theme", "pygame")
 
 

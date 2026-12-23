@@ -12,6 +12,7 @@ a = Analysis(
     datas=[
         ('200w.gif', '.'),
         ('assets/fonts/NotoSansTC-Subset.ttf', 'assets/fonts'),
+        ('assets/fonts/NotoSansTC-Bold-Subset.ttf', 'assets/fonts'),
         ('assets/fonts/OFL.txt', 'assets/fonts'),
     ],
     hiddenimports=['gomoku_ui'],
