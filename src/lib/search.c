@@ -81,29 +81,10 @@ static int miniMax(int board[BOARD_MAX][BOARD_MAX], int depth, bool isMaximizing
     int bestScore = isMaximizing ? INT_MIN : INT_MAX;
     int moveCount = 0;
     Move moves[BOARD_MAX * BOARD_MAX];
-    sortMoves(board, moves, &moveCount, minX, maxX, minY, maxY, currentPlayer);
+    genMoves(board, moves, &moveCount, minX, maxX, minY, maxY, currentPlayer);
     if (moveCount == 0) return isMaximizing ? INT_MIN : INT_MAX;
-
-    // PV-Move ordering：bestMove 不受 depth 限制，在截斷前的列表
-    // 找到後 memmove 到首位，同時把它從硬截斷中救回來
-    if (ttMoveX >= 0) {
-        for (int i = 0; i < moveCount; i++) {
-            if (moves[i].x == ttMoveX && moves[i].y == ttMoveY) {
-                if (i > 0) {
-                    Move ttMove = moves[i];
-                    memmove(&moves[1], &moves[0], i * sizeof(Move));
-                    moves[0] = ttMove;
-                }
-                break;
-            }
-        }
-    }
-
-    // 截斷保險：候選是降冪排序的，所以「保留所有 >= 門檻的著法」等於把截斷點
-    // 延到第一個低於門檻的位置；必須在 PV-Move 搬移之後
-    // moves[0] 換成 TT move 後不再有序，但 moves[1..] 仍降冪
-    int count = moveCount > 10 ? 10 : moveCount;
-    while (count < moveCount && moves[count].score >= FORCING_SCORE) count++;
+    // PV-Move ordering：置換表的 bestMove 不受 depth 限制，優先搜索
+    int count = selectTopMoves(moves, moveCount, 10, ttMoveX, ttMoveY);
     int bestMx = moves[0].x, bestMy = moves[0].y;
     for (int i = 0; i <count; i++) {
         int x = moves[i].x, y = moves[i].y;
@@ -163,16 +144,14 @@ static void findBestMoveImpl(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *b
     int maxDepth = MAX_DEPTH + (ai == 1 ? 1 : 0);
     if (roundCounter <=8 && maxDepth>6) maxDepth -=2;
     Move moves[BOARD_MAX * BOARD_MAX];
-    sortMoves(board, moves, &moveCount, minX, maxX, minY, maxY, ai);
-    // 截斷保險：同 miniMax，強制著法（成四/擋四等級）不受 top-N 截斷
-    int count = moveCount > 12 ? 12 : moveCount;
-    while (count < moveCount && moves[count].score >= FORCING_SCORE) count++;
+    genMoves(board, moves, &moveCount, minX, maxX, minY, maxY, ai);
+    int count = selectTopMoves(moves, moveCount, 12, -1, -1);
     if (count == 0) return;
     *bestX = moves[0].x;
     *bestY = moves[0].y;
 
     // 算殺：找到強制勝就直接走，不必進主搜索
-    // 擺在 sortMoves 之後，成五/擋五已由 endGame 快速路徑處理
+    // 擺在 genMoves 之後，成五/擋五已由 endGame 快速路徑處理
     int vx, vy;
     if (vcfFindWin(board, ai, minX, maxX, minY, maxY, &vx, &vy)) {
         *bestX = vx;

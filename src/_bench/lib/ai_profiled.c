@@ -12,7 +12,7 @@
 
 /* 生成檔：函數定義已改名為 prof_real_*，呼叫處維持原名，連結時綁到下方 wrapper。
    ai.c 內部彼此的呼叫也會經過 wrapper，這是刻意的：checkLine 的耗時包含
-   它被 evaluate/sortMoves/endGame 各處呼叫的部分。 */
+   它被 evaluate/genMoves/endGame 各處呼叫的部分。 */
 #include "ai_profiled_core.generated.c"
 
 /* 高解析度計時：clock() 在 Windows 上只有 ~15ms 粒度，量 checkLine 這種
@@ -42,7 +42,7 @@
 long long g_evaluateCalls      = 0;
 long long g_quickEvaluateCalls = 0;
 long long g_miniMaxCalls       = 0;
-long long g_sortMovesCalls     = 0;
+long long g_genMovesCalls      = 0;
 long long g_endGameCalls       = 0;
 long long g_checkWinCalls      = 0;
 long long g_checkLineCalls     = 0;
@@ -52,7 +52,7 @@ long long g_maxRunAtCalls      = 0;
 
 static double g_evaluateSec      = 0.0;
 static double g_quickEvaluateSec = 0.0;
-static double g_sortMovesSec     = 0.0;
+static double g_genMovesSec      = 0.0;
 static double g_endGameSec       = 0.0;
 static double g_checkWinSec      = 0.0;
 static double g_checkLineSec     = 0.0;
@@ -62,17 +62,17 @@ static double g_maxRunAtSec      = 0.0;
 
 void resetProfileCounters(void) {
     g_evaluateCalls = g_quickEvaluateCalls = g_miniMaxCalls = 0;
-    g_sortMovesCalls = g_endGameCalls = g_checkWinCalls = 0;
+    g_genMovesCalls = g_endGameCalls = g_checkWinCalls = 0;
     g_checkLineCalls = g_judgeMoveCalls = 0;
     g_hasAdjacentCalls = g_maxRunAtCalls = 0;
-    g_evaluateSec = g_quickEvaluateSec = g_sortMovesSec = 0.0;
+    g_evaluateSec = g_quickEvaluateSec = g_genMovesSec = 0.0;
     g_endGameSec = g_checkWinSec = g_checkLineSec = g_judgeMoveSec = 0.0;
     g_hasAdjacentSec = g_maxRunAtSec = 0.0;
 }
 
 double getEvaluateSeconds(void)      { return g_evaluateSec; }
 double getQuickEvaluateSeconds(void) { return g_quickEvaluateSec; }
-double getSortMovesSeconds(void)     { return g_sortMovesSec; }
+double getGenMovesSeconds(void)      { return g_genMovesSec; }
 double getEndGameSeconds(void)       { return g_endGameSec; }
 double getCheckWinSeconds(void)      { return g_checkWinSec; }
 double getCheckLineSeconds(void)     { return g_checkLineSec; }
@@ -80,7 +80,7 @@ double getJudgeMoveSeconds(void)     { return g_judgeMoveSec; }
 double getHasAdjacentSeconds(void)   { return g_hasAdjacentSec; }
 double getMaxRunAtSeconds(void)      { return g_maxRunAtSec; }
 
-/* 巢狀耗時的處理：checkLine 由 evaluate/sortMoves/endGame 等呼叫，
+/* 巢狀耗時的處理：checkLine 由 evaluate/genMoves/endGame 等呼叫，
    各自的秒數會重疊，不能直接相加當「總計 100%」。每個數字都是
    「該函數的 inclusive 總耗時佔單手 aiRound 的比例」，分開讀。
    miniMax 是遞迴的，只計次不計時（inclusive 時間等於整次搜索，無資訊）。
@@ -109,11 +109,11 @@ int miniMax(int board[BOARD_MAX][BOARD_MAX], int depth, bool isMaximizing, int c
     return prof_real_miniMax(board, depth, isMaximizing, currentPlayer, ai, alpha, beta, minX, maxX, minY, maxY);
 }
 
-void sortMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int minX, int maxX, int minY, int maxY, int player) {
-    g_sortMovesCalls++;
+void genMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int minX, int maxX, int minY, int maxY, int player) {
+    g_genMovesCalls++;
     double t0 = profNow();
-    prof_real_sortMoves(board, moves, count, minX, maxX, minY, maxY, player);
-    g_sortMovesSec += profNow() - t0;
+    prof_real_genMoves(board, moves, count, minX, maxX, minY, maxY, player);
+    g_genMovesSec += profNow() - t0;
 }
 
 int endGame(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *bestY, int minX, int maxX, int minY, int maxY, int currentPlayer, bool selfCanFive, bool oppCanFive) {

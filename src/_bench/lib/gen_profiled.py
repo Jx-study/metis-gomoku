@@ -22,7 +22,7 @@ import unity
 
 # 要插樁的函數：呼叫次數 + inclusive 耗時
 TARGETS = [
-    "evaluate", "quickEvaluate", "miniMax", "sortMoves",
+    "evaluate", "quickEvaluate", "miniMax", "genMoves",
     "endGame", "checkWin", "checkLine", "judgeMove",
     "hasAdjacentPiece", "maxRunAt",
 ]

@@ -109,7 +109,7 @@ PROBES = [
      "    g_placements++;"),
 ]
 
-# 候選迴圈共 6 處（endGame ×1、sortMoves ×3：策略走法/通用走法/空候選 fallback、
+# 候選迴圈共 6 處（endGame ×1、genMoves ×3：策略走法/通用走法/空候選 fallback、
 # vcf.c 的 vcfFindWin/getVcfNodes 各 ×1）共用同一個形式，縮排不同所以用行錨點；
 # 每次迴圈讀 1 格 board[y][x]
 CAND_PROBE = re.compile(
