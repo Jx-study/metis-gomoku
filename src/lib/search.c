@@ -9,8 +9,22 @@
 #include "boardstate.h"
 #include "vcf.h"
 
+static long long nodeLimit = 0;       // 0 表示不限
+static long long searchNodes = 0;
+static bool searchStopped = false;    // 設起後整棵搜索逐層退出，不再寫置換表
+static int searchDepth = 0;
+
+void setNodeLimit(long long limit) { nodeLimit = limit > 0 ? limit : 0; }
+long long getNodeLimit(void) { return nodeLimit; }
+long long getSearchNodes(void) { return searchNodes; }
+int getSearchDepth(void) { return searchDepth; }
+
 // Alpha Beta --> minimax函數
 static int miniMax(int board[BOARD_MAX][BOARD_MAX], int depth, bool isMaximizing, int currentPlayer, int ai, int alpha, int beta, int minX, int maxX, int minY, int maxY) {
+    // 超過上限就停止；中止路徑的回傳值不會被採用
+    if (++searchNodes > nodeLimit && nodeLimit > 0) searchStopped = true;
+    if (searchStopped) return 0;
+
     // 檢查是否達到搜索深度或遊戲結束
     int result = checkWin(board, minX, maxX, minY, maxY, currentPlayer);
 
@@ -111,6 +125,9 @@ static int miniMax(int board[BOARD_MAX][BOARD_MAX], int depth, bool isMaximizing
         removeStone(board, x, y);
         updateZobristKey(x, y, currentPlayer); // 還原雜湊值
 
+        // 盤面與 key 已還原；子樹不完整，不可寫入置換表
+        if (searchStopped) return 0;
+
         // Alpha-Beta 剪枝
         if (alpha >= beta) break;
     }
@@ -163,6 +180,8 @@ static void findBestMoveImpl(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *b
         return;
     }
 
+    // 最後一個與 maxDepth 同奇偶的完成層：葉節點輪到誰下不同，分數不能互換
+    int parityX = -1, parityY = -1, parityDepth = 0;
     for (int d = 1; d <= maxDepth; d++) {
         int bestScore = INT_MIN;
         int bestIdx = 0;
@@ -174,6 +193,7 @@ static void findBestMoveImpl(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *b
             int score = miniMax(board, d-1, false, 3 - ai, ai, alpha, INT_MAX, minX, maxX, minY, maxY);
             updateZobristKey(x,y,ai);
             removeStone(board, x, y);
+            if (searchStopped) break;
 
             //printf("d=%d %d(x:%d,y:%d)--->%d\n",d,score,x,y,moves[i].score);
             if (score > bestScore) {
@@ -182,14 +202,27 @@ static void findBestMoveImpl(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *b
             }
             if (bestScore > alpha) alpha = bestScore;
         }
+        // 未完成的層整層丟棄
+        if (searchStopped) break;
         // 把本層最佳走法移到候選首位（其餘保持相對順序），供下一層優先搜索
         Move best = moves[bestIdx];
         memmove(&moves[1], &moves[0], bestIdx * sizeof(Move));
         moves[0] = best;
         *bestX = best.x;
         *bestY = best.y;
+        searchDepth = d;
+        if ((maxDepth - d) % 2 == 0) {
+            parityX = best.x;
+            parityY = best.y;
+            parityDepth = d;
+        }
         // 已找到必勝走法，不需要再加深
         if (bestScore >= 10000000) break;
+    }
+    if (searchStopped && parityDepth > 0) {
+        *bestX = parityX;
+        *bestY = parityY;
+        searchDepth = parityDepth;
     }
 }
 
@@ -199,6 +232,9 @@ void findBestMove(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *bestY, int a
     // 先寫哨兵，Impl 的提前返回路徑就不必各自負責寫回
     *bestX = -1;
     *bestY = -1;
+    searchNodes = 0;
+    searchStopped = false;
+    searchDepth = 0;
     idxValid = true;
     findBestMoveImpl(board, bestX, bestY, ai, minX, maxX, minY, maxY, roundCounter);
     idxValid = false;
