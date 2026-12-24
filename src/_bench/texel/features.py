@@ -36,7 +36,7 @@ def _init(dll):
     global _lib
     _lib = engine.load(dll, f"feat{os.getpid()}")
     _lib.ensurePatternTable()
-    ctypes.c_bool.in_dll(_lib, 'idxValid').value = True  # 每個局面都先重建增量表
+    ctypes.c_bool.in_dll(_lib, 'idxValid').value = True  # 每個局面都先重建增量盤面
 
 
 def extract(moves):
@@ -45,9 +45,7 @@ def extract(moves):
     cb = engine.selfplay.CBoard()
     for x, y, p in moves:
         cb[y][x] = p
-    _lib.rebuildWindowIndex(cb)
-    _lib.rebuildNeighborCount(cb)
-    _lib.rebuildStoneList(cb)
+    _lib.rebuildBoardState(cb)
     counts = []
     for color in (1, 2):
         now = (ctypes.c_int * 16)()

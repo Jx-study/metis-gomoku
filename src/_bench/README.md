@@ -14,7 +14,7 @@ git show <commit>:src/ai.c > old.c
 gcc -shared -o old.dll -fPIC old.c
 ```
 
-`git show` 取出的是拆分前的單檔版本，直接編即可。若要從拆分後的當前程式碼編一顆對照 dll，要列出所有模組（見下方 `moves` 用法範例）。
+`git show` 取出的是拆分前的單檔版本，直接編即可。若基準是拆分後的提交，用該提交自己的 `build.py` 編（見下方 `moves` 用法範例）。
 
 - `../ai.dll` 是現行版，也是 `bench.py` 的預設對照組；基準 dll 找不到時會報錯
 - 棋盤大小一律向 dll 問（`getBoardMax()`），盤面座標以中心點的偏移表示，改了 `types.h`（`../lib/types.h`）的 `BOARD_MAX` 之後腳本不需要跟著改
@@ -53,8 +53,11 @@ git show <commit>:src/ai.c > base.c
 gcc -shared -o base.dll -fPIC base.c
 python bench.py moves ./base.dll        # 新版預設 ../ai.dll
 
-# 若基準也要從拆分後的程式碼編（例如只差某個模組的一項改動），列出全部模組：
-gcc -I lib -shared -o base.dll -fPIC lib/zobrist.c lib/pattern.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
+# 若基準是拆分後的提交，取出該提交的 src/，用它自己的 build.py 編，模組清單才會對：
+mkdir base_tree
+git -C ../.. archive <commit> src | tar -x -C base_tree
+python base_tree/src/utils/build.py
+cp base_tree/src/ai.dll base.dll       # base_tree 用完可刪
 
 # 棋力有沒有退步
 cp ../ai.dll ./new.dll                 # 兩個路徑必須是不同檔案，new.dll 用完可刪
@@ -68,7 +71,7 @@ python bench.py movestats moves.csv --target 5
 # （unity build，一串 #include 各模組 .c，展開後供插樁腳本讀取，不用於正式編譯）
 python bench.py budget                 # 量現行 ../lib/ai_unity.c
 git show <commit>:src/ai.c > base.c
-python bench.py budget base.c          # 量歷史單檔版本，兩次輸出自己比
+python bench.py budget base.c          # 量沒有增量表的歷史單檔版本，兩次輸出自己比
 
 # checkLine 每次讀幾格；基準必須明確指定，通常取自拆分前的歷史提交
 python bench.py cells base.c
@@ -106,13 +109,13 @@ pytest src/tests/test_zobrist.py
 
 目標函數若改名或改簽名，`gen_profiled.py` 會以非 0 結束並印出是哪個函數抽不到簽名。
 
-插樁的函數：`miniMax`（遞迴，只計次）、`sortMoves`、`endGame`、`evaluate`、`quickEvaluate`、`checkWin`、`checkLine`、`judgeMove`、`hasAdjacentPiece`、`maxRunAt`。
+插樁的函數：`miniMax`（遞迴，只計次）、`genMoves`、`endGame`、`evaluate`、`checkWin`、`checkLine`、`judgeMove`、`fbPlace`、`fbRemove`、`fbJudge`、`fbGenMoves`。
 
 計時用 `QueryPerformanceCounter`；`clock()` 在 Windows 的粒度太粗，量 `checkLine` 會全部讀成 0。
 
 ### 數字的意義
 
-- 秒數是 inclusive 且互相巢狀的（`checkLine` 被 `evaluate`、`sortMoves`、`endGame` 各處呼叫），不能相加當 100%
+- 秒數是 inclusive 且互相巢狀的（`fbJudge` 被 `judgeMove`、`fbGenMoves` 呼叫，`genMoves` 又呼叫 `fbGenMoves`），不能相加當 100%
 - 每一行讀作「該函數的總耗時佔這一手的比例」
 - 呼叫數上萬的函數，秒數已經不能用，這些列會標 `*`：只讀呼叫數，工作量改用 `bench.py budget`
 
@@ -124,17 +127,17 @@ pytest src/tests/test_zobrist.py
 
 `bench.py budget` 量整場搜索，盤面取自 `lib/positions.py`，與 `hotspots` 同一組：
 
-- 每個函數讀寫 `board`、`windowIdx`、`neighborCount`、`stoneList` 各幾次、各佔多少
-- `checkNow` 與候選迴圈的命中率
-- 增量維護划不划算的門檻判定
+- 每個函數讀寫 `board` 與 `fastBoard` 各欄位幾次、各佔多少
+- 每次落子平均改變幾格的棋型，這是增量維護的主要成本
 
 存取次數與呼叫數是自動計數，新增或改寫掃描會直接出現在報表，不必更新腳本：
 
 - 次數依原始碼的寫法計算，編譯器會合併的重複讀取照樣算兩次
 - 指標別名、`memset` 這類整塊操作、陣列傳入函數後改用別的參數名，這些存取無法計數，遇到就中止
-- `boardstate.h` 新增匯出陣列時，要加進 `lib/count_budget.py` 的 `ARRAYS`
+- `fastboard.h` 的 `FastBoard` 新增陣列欄位時，要加進 `lib/count_budget.py` 的 `FIELDS`
+- 落子的還原紀錄與整份複製的計數不計入
+- 含舊增量表（原始碼有 `idxValid`）的歷史單檔版本會中止，改用該提交自己的 `_bench` 量
 
-命中率靠比對原始碼文字的錨點。量現行引擎時錨點對不上會中止；量歷史單檔版本時只把該項標為未量。
 `../tests/test_bench_probes.py` 檢查 `budget`、`cells`、`hotspots` 的插樁對得到現行引擎。
 
 `bench.py cells` 只量 `checkLine`，兩個版本對比。它不跑 `aiRound`，而是用固定種子隨機鋪子掃四個密度（子數 8、18、50、80）；基準必須明確指定（不再有隱含預設），通常是拆分前的單檔歷史版本：
@@ -183,7 +186,7 @@ after  = ../lib/ai_unity.c（查表）
 
 **3. 耗時接近 0 的盤面是沒有搜索，不是搜索得快。**
 
-`hotspots` 與 `budget` 的部分盤面會被 `sortMoves` 開頭的 `endGame` 快速路徑短路（找到立即勝著就直接回傳），完全不進 minimax，時間不能用來判斷搜索效能。要量搜索就看 `quiet-*` 那三個沒有立即勝著的盤面（`moves` 用的也是這組）。
+`hotspots` 與 `budget` 的部分盤面會被 `genMoves` 開頭的 `endGame` 快速路徑短路（找到立即勝著就直接回傳），完全不進 minimax，時間不能用來判斷搜索效能。要量搜索就看 `quiet-*` 那三個沒有立即勝著的盤面（`moves` 用的也是這組）。
 
 **4. selfplay 的勝率解析度有限。**
 

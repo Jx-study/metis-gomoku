@@ -38,8 +38,9 @@ def assert_compiles(path):
 
 
 def test_budget_probes_match_engine(engine_source):
-    _, _, _, missing = count_budget.instrument(engine_source)
-    assert not missing
+    _, funcs, sites = count_budget.instrument(engine_source)
+    assert {"fbPlace", "fbRemove", "updateLines", "genMoves", "miniMax"} <= set(funcs)
+    assert {array for _, array, _ in sites} == {*count_budget.ARRAYS, *count_budget.FIELDS}
 
 
 @needs_gcc
@@ -49,11 +50,18 @@ def test_budget_instrumented_engine_compiles(engine_source, tmp_path):
     assert_compiles(core)
 
 
-def test_budget_counts_every_exported_board_array():
-    with open(os.path.join(LIB_DIR, "boardstate.h"), encoding="utf-8") as f:
-        exported = set(re.findall(r"^extern\s[^;(]*?(\w+)\[", f.read(), re.M))
-    exported.discard("stoneCount")   # 兩個長度計數，不是盤面資料
-    assert exported and exported <= set(count_budget.ARRAYS)
+def test_budget_counts_every_fastboard_array():
+    with open(os.path.join(LIB_DIR, "fastboard.h"), encoding="utf-8") as f:
+        text = re.sub(r"//[^\n]*", "", f.read())
+
+    def arrays(struct):
+        body = re.search(r"typedef struct \{([^}]*)\} %s;" % struct, text)[1]
+        return {name: dims.count("[") for name, dims in re.findall(r"(\w+)((?:\[[^\]]*\])+)", body)}
+
+    expected = arrays("FastBoard")
+    del expected["undo"]   # 還原紀錄不計
+    expected.update({"counts." + name: dims for name, dims in arrays("FbCounts").items()})
+    assert count_budget.FIELDS == expected
 
 
 def test_budget_attributes_reads_and_writes_to_functions():
@@ -62,16 +70,16 @@ int board[BOARD_MAX][BOARD_MAX];
 static int scan(int board[BOARD_MAX][BOARD_MAX], int x) {
     // board[0][0] = 1; }
     if (board[x][0] == 1 || board[x][1] <= 2) return 1;
-    return neighborCount[stoneList[0][x] / 15][x];
+    return fastBoard.occ[fastBoard.mask[0][x] / 15];
 }
-void update(int x) { board[x][x] = 0; neighborCount[x][x] += 1; stoneList[0][x]++; }
+void update(FastBoard *b, int x) { board[x][x] = 0; b->occ[x] += 1; b->mask[0][x]++; int line[16]; line[0] = x; }
 """
     _, funcs, sites = count_budget.count_accesses(source)
     assert funcs == ["scan", "update"]
     assert sorted(sites) == sorted([
         ("scan", "board", False), ("scan", "board", False),
-        ("scan", "neighborCount", False), ("scan", "stoneList", False),
-        ("update", "board", True), ("update", "neighborCount", True), ("update", "stoneList", True),
+        ("scan", "occ", False), ("scan", "mask", False),
+        ("update", "board", True), ("update", "occ", True), ("update", "mask", True),
     ])
 
 
@@ -83,7 +91,10 @@ void update(int x) { board[x][x] = 0; neighborCount[x][x] += 1; stoneList[0][x]+
     "int (*p)[15] = board;",
     "void f(int x) { int *p = &board[x][0]; }",
     "int f(int x) { return *(*(board + x) + x); }",
-    "void f(void) { memset(windowIdx, 0, sizeof(windowIdx)); }",
+    "void f(void) { memset(board, 0, 900); }",
+    "void f(FastBoard *b) { memset(b->occ, 0, 38); }",
+    "void f(FastBoard *b, int x) { int *p = &b->acc[x][0]; }",
+    "int f(FastBoard *other, int x) { return other->cell[x]; }",
     "int g(int b[15][15]) { return b[0][0]; }\nint f(void) { return g(board); }",
 ])
 def test_budget_rejects_access_it_cannot_count(source):
@@ -99,16 +110,6 @@ def test_budget_rejects_access_it_cannot_count(source):
 ])
 def test_budget_accepts_ordinary_array_use(source):
     count_budget.count_accesses(source)
-
-
-def test_budget_rejects_candidate_loop_it_cannot_count(engine_source):
-    new_loop = """
-int countNear(int board[BOARD_MAX][BOARD_MAX], int x, int y) {
-    return hasAdjacentPiece(board, x, y) ? 1 : 0;
-}
-"""
-    with pytest.raises(SystemExit, match="hasAdjacentPiece"):
-        count_budget.instrument(engine_source + new_loop)
 
 
 def test_cells_probes_match_engine(engine_source):

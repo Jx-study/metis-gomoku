@@ -22,9 +22,9 @@ import unity
 
 # 要插樁的函數：呼叫次數 + inclusive 耗時
 TARGETS = [
-    "evaluate", "quickEvaluate", "miniMax", "genMoves",
-    "endGame", "checkWin", "checkLine", "judgeMove",
-    "hasAdjacentPiece", "maxRunAt",
+    "evaluate", "miniMax", "genMoves", "endGame",
+    "checkWin", "checkLine", "judgeMove",
+    "fbPlace", "fbRemove", "fbJudge", "fbGenMoves",
 ]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -71,10 +71,10 @@ def main():
                      "該函數的簽名可能改了，請更新 TARGETS 或 pattern。" % (name, n))
         renamed.append(name)
 
-    # 宣告依賴 bool（stdbool.h）、BOARD_MAX 與 Move（types.h），故補 include 再接宣告，
+    # 宣告依賴 bool（stdbool.h）、BOARD_MAX 與 Move（types.h）、FastBoard（fastboard.h），故補 include 再接宣告，
     # 擺在展開內容最前面（早於任何函數定義），各模組 .c 本身仍各自 #include
     # 需要的 header，重複 include 由 include guard 擋掉。
-    src = '#include <stdbool.h>\n#include "types.h"\n' + proto_block + src
+    src = '#include <stdbool.h>\n#include "types.h"\n#include "fastboard.h"\n' + proto_block + src
 
     with open(OUT, "w", encoding="utf-8", newline="") as f:
         f.write(header + src)

@@ -121,16 +121,17 @@ PROF_NOISY_CALLS = 100_000
 
 # 插樁的函數：(顯示名, 計數器符號, 取秒數的函數名或 None)
 PROFILED = [
-    ("miniMax",       "g_miniMaxCalls",       None),
-    ("genMoves",      "g_genMovesCalls",      "getGenMovesSeconds"),
-    ("endGame",       "g_endGameCalls",       "getEndGameSeconds"),
-    ("evaluate",      "g_evaluateCalls",      "getEvaluateSeconds"),
-    ("quickEvaluate", "g_quickEvaluateCalls", "getQuickEvaluateSeconds"),
-    ("checkWin",      "g_checkWinCalls",      "getCheckWinSeconds"),
-    ("checkLine",     "g_checkLineCalls",     "getCheckLineSeconds"),
-    ("judgeMove",     "g_judgeMoveCalls",     "getJudgeMoveSeconds"),
-    ("hasAdjacent",   "g_hasAdjacentCalls",   "getHasAdjacentSeconds"),
-    ("maxRunAt",      "g_maxRunAtCalls",      "getMaxRunAtSeconds"),
+    ("miniMax", "g_miniMaxCalls", None),
+    ("genMoves", "g_genMovesCalls", "getGenMovesSeconds"),
+    ("endGame", "g_endGameCalls", "getEndGameSeconds"),
+    ("evaluate", "g_evaluateCalls", "getEvaluateSeconds"),
+    ("checkWin", "g_checkWinCalls", "getCheckWinSeconds"),
+    ("checkLine", "g_checkLineCalls", "getCheckLineSeconds"),
+    ("judgeMove", "g_judgeMoveCalls", "getJudgeMoveSeconds"),
+    ("fbPlace", "g_fbPlaceCalls", "getFbPlaceSeconds"),
+    ("fbRemove", "g_fbRemoveCalls", "getFbRemoveSeconds"),
+    ("fbJudge", "g_fbJudgeCalls", "getFbJudgeSeconds"),
+    ("fbGenMoves", "g_fbGenMovesCalls", "getFbGenMovesSeconds"),
 ]
 
 
@@ -139,12 +140,12 @@ def profile_hotspots(dll_path="./ai_profiled.dll"):
 
     整套流程由 `python bench.py hotspots` 代跑（生成、編譯、量測、刪掉生成物）。
 
-    這些秒數是 inclusive 且互相巢狀的（checkLine 被 evaluate/genMoves/endGame 呼叫），
+    這些秒數是 inclusive 且互相巢狀的（fbPlace 被 genMoves 與 judgeMove 等呼叫），
     所以不能相加當 100%。每一行各自讀作「該函數的總耗時佔這一手的比例」。
     miniMax 是遞迴的，inclusive 時間等於整次搜索，因此只計次不計時。
 
-    標了 * 的列（呼叫數超過 PROF_NOISY_CALLS）秒數不能用：checkLine 這類函數現在
-    只有幾次陣列存取，一對 QueryPerformanceCounter 比它包住的函數還貴。
+    標了 * 的列（呼叫數超過 PROF_NOISY_CALLS）秒數不能用：fbRemove 這類函數
+    本身很短，一對 QueryPerformanceCounter 比它包住的函數還貴。
     這些列只讀呼叫數，工作量改用 bench.py budget。
     """
     lib = bind_lib(dll_path)
