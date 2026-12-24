@@ -129,6 +129,15 @@ evaluate()                      static evaluation, cached in the Zobrist table
 
 ## Development
 
+### Architecture
+
+Both the desktop app (Python / pygame-ce) and the web app (React / TypeScript) share the same C engine, called through a shared library and WebAssembly respectively.
+
+![Architecture diagram](docs/architecture/diagrams/overview.drawio.svg)
+
+- **Full architecture guide**: `docs/architecture/index.html` (module walkthroughs, interactive demos, and a guide to making changes; open locally in a browser, in Traditional Chinese)
+- **Other flow diagrams**: [game flow](docs/architecture/diagrams/game-flow.drawio.svg), [AI move flow](docs/architecture/diagrams/ai-move.drawio.svg), [build and release](docs/architecture/diagrams/delivery.drawio.svg)
+
 ### Project layout
 
 ```
@@ -158,6 +167,7 @@ metis-gomoku/
 │   ├── src/game/              game flow and engine interface
 │   ├── src/components/        UI components
 │   └── tests/                 Vitest suite
+├── docs/architecture/         Architecture page and diagrams
 ├── project/                   competition version history (v1–v3)
 └── Player_Vs_Ai/              player-vs-AI version history
 ```

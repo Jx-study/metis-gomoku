@@ -21,9 +21,11 @@
 """
 import ctypes
 import itertools
+import json
 import os
 import platform
 import random
+import re
 
 import pytest
 
@@ -51,6 +53,7 @@ def _lib_filename():
 
 
 LIB_PATH = os.path.join(SRC_DIR, _lib_filename())
+DOC_PATH = os.path.join(os.path.dirname(SRC_DIR), "docs", "architecture", "index.html")
 
 pytestmark = pytest.mark.skipif(
     not os.path.exists(LIB_PATH),
@@ -882,3 +885,15 @@ class TestBoardLevelMaxRunAtEquivalence:
         assert not mismatches, (
             f"{len(mismatches)} 筆 run>5 與 checkLine[15] 不等價:\n{report}"
         )
+
+
+# --------------------------------------------------------------------------
+# 架構文件的棋型範例
+# --------------------------------------------------------------------------
+def test_docs_patterns_match_classifyWindow(classify_c):
+    """頁面的 14 個範例涵蓋全部棋型碼，且與 C 版的分類相同。"""
+    with open(DOC_PATH, encoding="utf-8") as f:
+        data = json.loads(re.search(r'id="pattern-data">(.*?)</script>', f.read(), re.S)[1])
+    assert [p["code"] for p in data] == list(range(2, 16))
+    for p in data:
+        assert classify_c([".XO".index(c) for c in p["cells"]]) == p["code"], p

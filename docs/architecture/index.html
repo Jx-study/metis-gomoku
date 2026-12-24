@@ -1,0 +1,741 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gomoku AI 系統架構</title>
+<style>
+  /* 這組 token 與 web/src/index.css 相同 */
+  :root {
+    --page: #f0dcb4;
+    --surface: #fbf1dc;
+    --walnut: #4a2d19;
+    --ink: #2e1c0f;
+    --ink-soft: #6b482a;
+    --edge: #a77c49;
+    --wood: #e0b478;
+    --wood-side: #a8743c;
+    --wood-line: #5a3c1e;
+    --vermilion: #a31f18;
+    --shadow: 74 45 25;
+    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='720' height='720'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.12 .0025' numOctaves='3' seed='8'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .27 0 0 0 0 .08 1.1 0 0 0 -.42'/%3E%3C/filter%3E%3Crect width='720' height='720' filter='url(%23g)'/%3E%3C/svg%3E");
+    --text-sm: 0.9375rem;
+    --text-lg: 1.125rem;
+    --text-xl: 1.5rem;
+    --space-xs: 0.375rem;
+    --space-sm: 0.5rem;
+    --space-md: 0.75rem;
+    --radius: 0.5rem;
+    --radius-lg: 0.75rem;
+    --tap: 2.75rem;
+  }
+  /* 只有這份文件使用 */
+  :root {
+    color-scheme: light;
+    --bar: 3.5rem;
+    --plate: rgb(var(--shadow) / 0.1);
+    --rule: rgb(var(--shadow) / 0.22);
+    --mono: 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.75 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; }
+  ::selection { background: var(--walnut); color: var(--surface); }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  button { font: inherit; color: inherit; }
+
+  /* ---------- 標題列與章節選單 ---------- */
+  .top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: var(--space-sm); height: var(--bar); padding: 0 1.5rem; background: var(--walnut); color: var(--surface); white-space: nowrap; }
+  .top h1 { margin: 0; font-size: var(--text-xl); font-weight: 400; }
+  .top h1 span { font-size: var(--text-lg); margin-left: var(--space-sm); }
+  .top a, .menu { display: flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); padding: 0 var(--space-md); border: 0; border-radius: var(--radius); background: none; color: inherit; text-decoration: none; cursor: pointer; }
+  .top a { margin: 0 calc(-1 * var(--space-md)) 0 auto; }
+  .top a:hover, .menu:hover { background: #fbf1dc24; }
+  .top :focus-visible { outline-color: currentColor; outline-offset: -4px; }
+  .menu { display: none; padding: 0; margin-left: calc(-1 * var(--space-md)); }
+  .menu svg { width: 1.5rem; height: 1.5rem; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .menu .close, .menu[aria-expanded=true] .open { display: none; }
+  .menu[aria-expanded=true] .close { display: inline; }
+  #now { display: none; overflow: hidden; text-overflow: ellipsis; }
+
+  .layout { display: grid; grid-template-columns: 12rem minmax(0, 64rem); justify-content: center; gap: clamp(1.5rem, 4vw, 3.5rem); padding: 0 1.5rem; }
+  .side { position: sticky; top: var(--bar); align-self: start; max-height: calc(100vh - var(--bar)); overflow-y: auto; margin-left: calc(-1 * var(--space-md)); padding: 1.25rem 0 1.5rem; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+  .side h2 { margin: 1rem 0 2px; padding: 0 var(--space-md); font-size: .875rem; font-weight: 400; color: var(--ink-soft); }
+  .side h2:first-child { margin-top: 0; }
+  .side ul { margin: 0; padding: 0; list-style: none; }
+  .side li { margin: 0; }
+  .side a { display: block; padding: 3px var(--space-md); border-radius: var(--radius); color: inherit; font-size: var(--text-sm); text-decoration: none; }
+  .side a:hover { background: var(--plate); }
+  .side a[aria-current] { background: var(--walnut); color: var(--surface); }
+
+  /* ---------- 內文 ---------- */
+  main { min-width: 0; padding: 2.5rem 0 4rem; }
+  /* 帶 # 開啟時，瀏覽器捲到章節位置後標題不會被標題列蓋住 */
+  section { scroll-margin-top: 8rem; }
+  section[hidden] { display: none; }
+  section > h2 { margin: 0 0 1rem; font-size: clamp(1.75rem, 1.4rem + 1.5vw, 2.25rem); font-weight: 400; line-height: 1.3; }
+  h3 { margin: 2.5rem 0 .5rem; font-size: 1.25rem; font-weight: 400; line-height: 1.4; }
+  p, main ul, main ol { max-width: 44rem; margin: 0 0 1rem; }
+  main ul, main ol { padding-left: 1.4rem; }
+  li { margin-bottom: .25rem; }
+  main a { color: var(--vermilion); text-underline-offset: .2em; }
+  code { font: .875em var(--mono); padding: .125em .35em; border-radius: .25rem; background: var(--surface); overflow-wrap: anywhere; }
+  a code { padding: 0; background: none; }
+  pre { max-width: 44rem; margin: 0 0 1rem; padding: .875rem 1rem; overflow-x: auto; border-radius: var(--radius); background: var(--walnut); color: var(--surface); line-height: 1.6; }
+  pre code { padding: 0; background: none; overflow-wrap: normal; }
+
+  /* 圖的底色與頁面相同，不另外加框 */
+  figure { margin: 1.5rem 0 2rem; }
+  .diagram { overflow-x: auto; }
+  .diagram img { display: block; width: 100%; min-width: 48rem; height: auto; }
+  figcaption { font-size: var(--text-sm); color: var(--ink-soft); }
+
+  .scroll { overflow-x: auto; margin: 1rem 0 1.5rem; }
+  table { width: 100%; min-width: 34rem; border-collapse: collapse; font-size: var(--text-sm); line-height: 1.6; }
+  th, td { padding: .625rem 1rem .625rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
+  th { font-weight: 400; color: var(--ink-soft); white-space: nowrap; }
+  td:first-child { min-width: 8rem; }
+
+  /* 章末資訊，外觀取自網頁版的計時牌；必須成立的條件用深色 */
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: var(--space-md); margin: 2.5rem 0 0; }
+  .facts > div { padding: 1rem 1.25rem; border-radius: var(--radius-lg); background: var(--plate); }
+  .facts dt { margin-bottom: .25rem; font-size: var(--text-lg); }
+  .facts dd { margin: 0; font-size: var(--text-sm); }
+  .facts ul { margin: 0; padding-left: 1.1rem; }
+  .facts .must { background: var(--walnut); color: var(--surface); }
+  .facts .must code { background: #fbf1dc24; }
+
+  .btn { min-height: var(--tap); padding: 0 1.25rem; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface); box-shadow: 0 2px 4px rgb(var(--shadow) / .16); cursor: pointer; transition: background-color 140ms ease-out, color 140ms ease-out; }
+  .btn:active { box-shadow: none; }
+  .btn:disabled { border-color: rgb(var(--shadow) / .2); background: none; box-shadow: none; color: rgb(var(--shadow) / .7); cursor: default; }
+  .btn:enabled:hover, .btn[aria-pressed=true], a.btn:hover { background: var(--walnut); color: var(--surface); }
+  .pager { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 3rem; }
+  .pager a { display: grid; place-items: center; min-height: 3.25rem; padding: var(--space-xs) var(--space-sm); line-height: 1.4; color: var(--ink); text-align: center; text-decoration: none; }
+  .pager a:last-child { grid-column: 2; }
+
+  /* ---------- 示範 ---------- */
+  .wood { border-radius: .375rem; background: var(--grain) center / cover, var(--wood); box-shadow: inset 0 1px 0 #ffffff59, 0 5px 0 var(--wood-side), 0 14px 24px rgb(var(--shadow) / .32); }
+  .board { display: block; width: 100%; }
+  .replay { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: 2rem; align-items: start; margin: 1.5rem 0 2.5rem; }
+  .replay .say { min-height: 4.05em; margin: 0 0 1rem; font-size: 1.375rem; line-height: 1.35; }
+  .turns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
+  .turns div { display: flex; align-items: center; gap: var(--space-sm); min-height: var(--tap); padding: 0 var(--space-md); border-radius: var(--radius); background: var(--plate); transition: background-color 160ms ease-out, color 160ms ease-out; }
+  .turns .active { background: var(--walnut); color: var(--surface); }
+  .turns i, .strip i { border-radius: 50%; }
+  .turns i { width: 1.375rem; height: 1.375rem; }
+  .black { background: radial-gradient(circle at 34% 28%, #6a6663, #262322 42%, #0c0b0b 78%); }
+  .white { background: radial-gradient(circle at 34% 28%, #fff 32%, #ece7dc 68%, #cbc3b4); box-shadow: inset 0 0 0 1px #5a3c1e66; }
+  .turns .active .black { box-shadow: 0 0 0 1px #fbf1dc99; }
+  .replay dl { display: grid; grid-template-columns: 1fr auto; margin: 1rem 0 1.25rem; }
+  .replay dt, .replay dd { margin: 0; padding: .375rem 0; border-bottom: 1px solid var(--rule); }
+  .replay dt { color: var(--ink-soft); }
+  .replay dd { text-align: right; font-variant-numeric: tabular-nums; }
+  .keys { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
+
+  .strip { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); max-width: 44rem; margin: 1.25rem 0 1.5rem; padding: .5rem; }
+  .strip span { position: relative; display: grid; place-items: center; aspect-ratio: 1; background: linear-gradient(var(--wood-line), var(--wood-line)) center / 100% 1px no-repeat, linear-gradient(var(--wood-line), var(--wood-line)) center / 1px 100% no-repeat; }
+  .strip i { width: 88%; height: 88%; }
+  .strip .black, .strip .white { filter: drop-shadow(0 1.5px 1.5px rgb(var(--shadow) / .5)); }
+  .strip span:nth-child(6) i { outline: 2px solid var(--vermilion); }
+  .result { margin: 0 0 1rem; font-size: 1.625rem; line-height: 1.35; }
+  .presets { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-bottom: 2rem; }
+  .presets .btn { padding: 0 var(--space-md); }
+
+  .rules { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 2rem 1.5rem; margin: 1.5rem 0 2rem; }
+  .rules figure { margin: 0; }
+  .rules figcaption { margin-top: 1rem; }
+  .rules b { display: block; font-size: var(--text-lg); font-weight: 400; color: var(--ink); }
+
+  /* ---------- 窄畫面：章節收進選單 ---------- */
+  @media (max-width: 52rem) {
+    .menu { display: flex; }
+    #now { display: inline; font-size: var(--text-lg); }
+    .top h1 { display: none; }
+    .top { padding: 0 1rem; }
+    .layout { display: block; padding: 0 1rem; }
+    .side { display: none; position: fixed; inset: var(--bar) 0 auto; z-index: 1; max-height: calc(100dvh - var(--bar)); margin: 0; padding: 1rem; background: var(--surface); box-shadow: 0 16px 48px rgb(var(--shadow) / .4); }
+    .side.open { display: block; }
+    .side ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
+    .side a { display: flex; align-items: center; min-height: var(--tap); font-size: 1rem; }
+    main { padding-top: 1.75rem; }
+    .replay { grid-template-columns: minmax(0, 1fr); }
+    .replay .board { max-width: 24rem; }
+  }
+  @media print {
+    .top, .side, .pager { display: none; }
+    section[hidden] { display: block; }
+    section { margin-bottom: 3rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { .btn, .turns div { transition: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <radialGradient id="stone-black" cx=".34" cy=".28" r=".75"><stop offset="0" stop-color="#6a6663"/><stop offset=".42" stop-color="#262322"/><stop offset=".78" stop-color="#0c0b0b"/></radialGradient>
+  <radialGradient id="stone-white" cx=".34" cy=".28" r=".8"><stop offset=".32" stop-color="#fff"/><stop offset=".68" stop-color="#ece7dc"/><stop offset="1" stop-color="#cbc3b4"/></radialGradient>
+</defs></svg>
+<header class="top">
+  <button class="menu" id="menu" type="button" aria-label="章節選單" aria-expanded="false" aria-controls="side">
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path class="open" d="M4 6h16M4 12h16M4 18h16"/><path class="close" d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+  <h1>Gomoku AI<span>系統架構</span></h1>
+  <span id="now"></span>
+  <a href="https://github.com/Jx-study/metis-gomoku">GitHub</a>
+</header>
+<div class="layout">
+<nav class="side" id="side" aria-label="章節">
+  <h2>開始</h2>
+  <ul><li><a href="#overview">系統總覽</a></li><li><a href="#terms">五子棋術語</a></li></ul>
+  <h2>對局與介面</h2>
+  <ul><li><a href="#game">遊戲流程</a></li><li><a href="#desktop">桌面版</a></li><li><a href="#web">網頁版</a></li></ul>
+  <h2>C 引擎</h2>
+  <ul>
+    <li><a href="#api">對外接口</a></li><li><a href="#search">搜索</a></li><li><a href="#vcf">算殺</a></li>
+    <li><a href="#movegen">候選走法</a></li><li><a href="#eval">局面評估</a></li><li><a href="#pattern">棋型</a></li>
+    <li><a href="#rules">勝負與禁手</a></li><li><a href="#state">盤面狀態</a></li><li><a href="#tt">置換表</a></li>
+  </ul>
+  <h2>維護</h2>
+  <ul><li><a href="#verify">測試與量測</a></li><li><a href="#delivery">建置與發佈</a></li><li><a href="#change">修改指南</a></li></ul>
+</nav>
+
+<main>
+<section id="overview">
+  <h2>系統總覽</h2>
+  <p>Gomoku AI 是採用連珠規則的五子棋人機對戰程式，有 Python 桌面版與 React 網頁版。兩版使用同一份 C 引擎下棋和判定規則。</p>
+  <p>這份文件給第一次接觸專案的開發者。先讀這一章，再依要處理的部分跳到對應章節。準備動手改程式時，看<a href="#change">修改指南</a>。</p>
+  <p>系統分三層：</p>
+  <ul>
+    <li><strong>介面</strong>：畫出目前狀態，把點擊轉成操作。不判斷規則。</li>
+    <li><strong>遊戲流程</strong>：管理盤面、輪次、開局限制、悔棋與對局階段。Python 與 TypeScript 各有一份，行為相同。</li>
+    <li><strong>C 引擎</strong>：判斷禁手與勝負，計算 AI 的下一手。桌面版編成共享庫，網頁版編成 WebAssembly。</li>
+  </ul>
+  <figure>
+    <div class="diagram" tabindex="0" role="region" aria-label="系統總覽圖，可橫向捲動"><img src="diagrams/overview.drawio.svg" width="1000" height="790" alt="桌面版與網頁版各有介面、GameController、GameState 與 Engine，分別透過共享庫與 engine.wasm 呼叫同一份 C 引擎。C 引擎分為對外接口、搜索、候選與評分、規則與盤面四層。"></div>
+    <figcaption>C 模組只呼叫同層或下層的模組。</figcaption>
+  </figure>
+  <h3>目錄</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>位置</th><th>內容</th></tr></thead>
+    <tbody>
+      <tr><td><code>src/</code></td><td>桌面版與 C 引擎入口 <code>ai.c</code></td></tr>
+      <tr><td><code>src/lib/</code></td><td>C 引擎模組</td></tr>
+      <tr><td><code>web/</code></td><td>網頁版</td></tr>
+      <tr><td><code>src/tests/</code>、<code>web/tests/</code></td><td>pytest 與 Vitest 測試</td></tr>
+      <tr><td><code>src/_bench/</code></td><td>引擎效能與棋力的比較工具</td></tr>
+      <tr><td><code>src/utils/</code></td><td>編譯、打包驗證、字型裁切</td></tr>
+      <tr><td><code>project/</code>、<code>Player_Vs_Ai/</code>、<code>src/competition_chess.py</code></td><td>早期版本與競賽程式，不屬於這份文件描述的架構</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="terms">
+  <h2>五子棋術語</h2>
+  <p>原始碼與註釋會直接使用這些詞。</p>
+  <div class="scroll"><table>
+    <thead><tr><th>術語</th><th>意思</th></tr></thead>
+    <tbody>
+      <tr><td>活四</td><td>再下一子就成五，而且有兩個成五點。對手只能擋一個，所以擋不住。</td></tr>
+      <tr><td>衝四</td><td>再下一子就成五，成五點只有一個。對手必須立刻擋。</td></tr>
+      <tr><td>活三</td><td>再下一子能變成活四的三顆子。</td></tr>
+      <tr><td>眠三</td><td>再下一子只能變成衝四的三顆子。</td></tr>
+      <tr><td>跳三、跳四</td><td>中間有空格的三或四。</td></tr>
+      <tr><td>禁手</td><td>黑棋不能下的點：三三、四四、長連。白棋沒有禁手。</td></tr>
+      <tr><td>長連</td><td>六子以上相連。白棋算勝，黑棋是禁手。</td></tr>
+      <tr><td>VCF</td><td>Victory by Continuous Fours。每一步都衝四，逼對手一路擋到輸。</td></tr>
+      <tr><td>手數</td><td>第幾手，從 1 開始。奇數手是黑棋，偶數手是白棋。</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="game">
+  <h2>遊戲流程</h2>
+  <p>遊戲流程由兩個類別負責，都不依賴畫面函式庫，所以測試不需要開視窗。</p>
+  <ul>
+    <li><code>GameState</code>：盤面、落子紀錄、手數、開局限制、悔棋。</li>
+    <li><code>GameController</code>：對局階段、呼叫引擎、計時、提示文字。</li>
+  </ul>
+  <figure>
+    <div class="diagram" tabindex="0" role="region" aria-label="對局流程圖，可橫向捲動"><img src="diagrams/game-flow.drawio.svg" width="1000" height="560" loading="lazy" alt="選角色後由 next_turn 判斷輪到玩家、AI 或對局結束。玩家與 AI 落子後未分勝負就回到 next_turn。"></div>
+    <figcaption>落子後未分勝負，或悔棋後，都經過 <code>next_turn</code>，由它決定下一個階段。</figcaption>
+  </figure>
+  <h3>落子檢查的順序</h3>
+  <ol>
+    <li>座標在棋盤內</li>
+    <li>該格是空的</li>
+    <li>符合開局限制：第 1 手在中心、第 2 手在中心 3×3、第 3 手在中心 5×5</li>
+    <li>不是黑棋禁手，由 C 引擎判斷</li>
+  </ol>
+  <p>座標範圍必須最先檢查。C 引擎直接用座標讀陣列，超出範圍會讀到其他記憶體。</p>
+
+  <h3>示範：玩家執白時悔棋</h3>
+  <p>這是共用情境 <code>undo_white.json</code>。輪到誰只由手數決定，悔棋撤回幾手，手數就減少幾。</p>
+  <div class="replay">
+    <svg class="board wood" id="rp-board" viewBox="0 0 9 9" role="img" aria-label="棋盤中央 9×9 區域"></svg>
+    <div>
+      <p class="say" id="rp-say" aria-live="polite"></p>
+      <div class="turns"><div id="rp-black"><i class="black"></i>黑 AI</div><div id="rp-white"><i class="white"></i>白 玩家</div></div>
+      <dl>
+        <dt>手數</dt><dd id="rp-round"></dd>
+        <dt>盤上棋子數</dt><dd id="rp-count"></dd>
+        <dt>可以悔棋</dt><dd id="rp-undo"></dd>
+        <dt>步驟</dt><dd id="rp-step"></dd>
+      </dl>
+      <div class="keys"><button class="btn" id="rp-prev" type="button">上一步</button><button class="btn" id="rp-next" type="button">下一步</button></div>
+    </div>
+  </div>
+
+  <dl class="facts">
+    <div class="must"><dt>必須成立</dt><dd><ul><li>手數等於盤上棋子數加 1。</li><li>輪到誰由手數推導，不另外存變數。</li><li>兩個語言的版本行為相同，修改時一起改。</li></ul></dd></div>
+    <div><dt>檔案</dt><dd>Python：<a data-src="src/game_state.py"></a>、<a data-src="src/Gomoku.py"></a><br>TypeScript：<a data-src="web/src/game/state.ts"></a>、<a data-src="web/src/game/controller.ts"></a></dd></div>
+    <div><dt>測試</dt><dd><code>test_game_state.py</code>、<code>test_gomoku_wiring.py</code>、<code>test_scenarios.py</code>、<code>scenarios.test.ts</code></dd></div>
+  </dl>
+</section>
+
+<section id="desktop">
+  <h2>桌面版</h2>
+  <p><code>gomoku_ui.py</code> 每幀依控制器的狀態重畫整個畫面，並把滑鼠位置換算成棋盤格。</p>
+  <h3>AI 在背景執行緒搜索</h3>
+  <ol>
+    <li>主執行緒複製盤面，啟動背景執行緒呼叫 <code>aiRound</code>。</li>
+    <li>主執行緒繼續畫面更新與計時。</li>
+    <li>搜索完成後，背景執行緒送出 pygame 事件，內容是座標。</li>
+    <li>主執行緒收到事件後才修改盤面。</li>
+  </ol>
+  <p>搜索沒有中途取消的方法，所以 AI 思考中停用悔棋與重玩。</p>
+  <dl class="facts">
+    <div class="must"><dt>必須成立</dt><dd>AI 思考中，主執行緒不呼叫任何引擎函數。引擎的盤面狀態與置換表是全域變數，同時讀寫會改變搜索結果。</dd></div>
+    <div><dt>檔案</dt><dd><a data-src="src/gomoku_ui.py"></a>：渲染與事件迴圈<br><a data-src="src/theme.py"></a>：顏色與字級<br><a data-src="src/Gomoku.py"></a>：<code>Engine</code> 以 ctypes 包裝共享庫</dd></div>
+    <div><dt>測試</dt><dd><code>test_gomoku_ui.py</code>、<code>test_gomoku_wiring.py</code></dd></div>
+  </dl>
+</section>
+
+<section id="web">
+  <h2>網頁版</h2>
+  <p>React 元件只讀控制器的狀態、只呼叫控制器的方法。引擎在 Web Worker 中執行，搜索時頁面仍可操作。</p>
+  <div class="scroll"><table>
+    <thead><tr><th>檔案</th><th>負責</th></tr></thead>
+    <tbody>
+      <tr><td><a data-src="web/src/game/engine.ts"></a></td><td>主執行緒的引擎介面，把呼叫轉成訊息送給 Worker</td></tr>
+      <tr><td><a data-src="web/src/game/engine.worker.ts"></a></td><td>載入 WASM，讓請求排隊，一次只執行一個 C 呼叫</td></tr>
+      <tr><td><a data-src="web/src/game/wasm_engine.ts"></a></td><td>把盤面寫進 WASM 記憶體並呼叫 C 函數</td></tr>
+      <tr><td><a data-src="web/src/App.tsx"></a>、<a data-src="web/src/components" data-dir></a></td><td>頁面組成與各元件，棋盤支援滑鼠、觸控與鍵盤</td></tr>
+      <tr><td><a data-src="web/src/game/rules_text.ts"></a></td><td>規則說明文字，與桌面版相同</td></tr>
+    </tbody>
+  </table></div>
+  <h3>與桌面版不同的地方</h3>
+  <ul>
+    <li><strong>引擎呼叫是非同步的。</strong>控制器把操作排進佇列依序執行，搜索本身不排入，所以思考中仍可開啟規則說明。</li>
+    <li><strong>禁手點先算好。</strong>每個黑棋回合開始時取得全部禁手點，落子檢查直接查表。</li>
+    <li><strong>引擎出錯會重建。</strong>C 呼叫失敗後丟棄整個 Worker，下次請求時建立新的。</li>
+  </ul>
+  <dl class="facts">
+    <div class="must"><dt>必須成立</dt><dd>WASM 與共享庫對同一個盤面回傳相同結果。改動 C 程式後兩邊都要重新編譯。</dd></div>
+    <div><dt>測試</dt><dd><code>engine_parity.test.ts</code>、<code>engine.test.ts</code>、<code>controller_errors.test.ts</code>、<code>can_place.test.ts</code>、<code>rules_text.test.ts</code></dd></div>
+  </dl>
+</section>
+
+<section id="api">
+  <h2>引擎對外接口</h2>
+  <p>兩個介面版本都透過下列函數使用引擎。盤面是 <code>board[y][x]</code>，0 為空格、1 為黑、2 為白，座標從 0 開始。</p>
+  <div class="scroll"><table>
+    <thead><tr><th>函數</th><th>所在檔案</th><th>用途</th><th>回傳</th></tr></thead>
+    <tbody>
+      <tr><td><code>getBoardMax</code></td><td><code>ai.c</code></td><td>讀取編譯時的棋盤邊長</td><td>邊長</td></tr>
+      <tr><td><code>initZobristTable</code></td><td><code>zobrist.c</code></td><td>建立雜湊用的亂數表</td><td>無</td></tr>
+      <tr><td><code>initTranspositionTable</code></td><td><code>zobrist.c</code></td><td>清空置換表</td><td>無</td></tr>
+      <tr><td><code>setNodeLimit</code></td><td><code>search.c</code></td><td>設定每手的搜索節點上限</td><td>無</td></tr>
+      <tr><td><code>aiRound</code></td><td><code>ai.c</code></td><td>計算 AI 的下一手</td><td>座標；沒有合法點時是 <code>(-1, -1)</code></td></tr>
+      <tr><td><code>checkUnValid</code></td><td><code>lines.c</code></td><td>檢查某點能不能下</td><td>1 可以；0 已有棋子；−3 三三；−4 四四；−6 長連</td></tr>
+      <tr><td><code>checkWin</code></td><td><code>eval.c</code></td><td>檢查是否有人獲勝</td><td>獲勝方，或 0</td></tr>
+    </tbody>
+  </table></div>
+  <dl class="facts">
+    <div class="must"><dt>必須成立</dt><dd><ul><li>第一次搜索前要先呼叫 <code>initZobristTable</code>，否則所有盤面的雜湊值都是 0。</li><li>棋盤邊長只定義在 <code>types.h</code>，其他地方從 <code>getBoardMax</code> 讀取。</li></ul></dd></div>
+    <div><dt>檔案</dt><dd><a data-src="src/ai.c"></a>、<a data-src="src/lib/types.h"></a></dd></div>
+    <div><dt>測試</dt><dd><code>test_ai_opening.py</code>、<code>test_near_full_board.py</code></dd></div>
+  </dl>
+</section>
+
+<section id="search">
+  <h2>搜索</h2>
+  <p>搜索假設雙方都選對自己最好的下法，往後推算數手，再選出結果最好的一手。</p>
+  <figure>
+    <div class="diagram" tabindex="0" role="region" aria-label="AI 下一手流程圖，可橫向捲動"><img src="diagrams/ai-move.drawio.svg" width="1000" height="850" loading="lazy" alt="左側是 aiRound 的流程：開局固定著法、重算狀態、產生候選、算殺、迭代加深。右側是 miniMax 每個節點的流程：檢查勝負、深度、置換表、產生候選、遞迴、剪枝、寫入置換表。"></div>
+    <figcaption>左側每手執行一次。右側對搜索樹的每個節點執行一次。</figcaption>
+  </figure>
+  <ul>
+    <li><strong>迭代加深</strong>：從深度 1 逐層加深。上一層的最佳手在下一層最先搜索，讓剪枝更早發生。</li>
+    <li><strong>Alpha-Beta 剪枝</strong>：某個分支已確定不會被採用時，停止搜索它。</li>
+    <li><strong>PVS</strong>：假設第一個候選最好，其餘候選先做簡化檢查，結果可能更好時才完整搜索。</li>
+    <li><strong>Killer moves</strong>：記住同一層最近造成剪枝的兩手，在其他一般候選之前先搜。只影響搜索順序。</li>
+    <li><strong>Aspiration window</strong>：根節點先以深度少 2 那一層的分數為中心，在窄範圍內搜索；分數落在範圍外時，放寬該側再搜。</li>
+    <li><strong>Reverse futility</strong>：剩一層時，靜態評估加上一手的預估增益已足以剪枝，就不展開候選。</li>
+    <li><strong>深度</strong>：由 <code>MAX_DEPTH</code> 決定，AI 執黑時加 1，前八手減 2。</li>
+    <li><strong>節點上限</strong>：<code>setNodeLimit</code> 限制每手的搜索節點數，0 代表不限制。兩個介面版本啟動時都設為 <code>AI_NODE_LIMIT</code>，用來限制最長等待時間。</li>
+  </ul>
+  <dl class="facts">
+    <div class="must"><dt>必須成立</dt><dd><ul><li>每次落子與撤銷要成對，盤面與雜湊值都要還原。</li><li>達到節點上限時，未完成的那一層不採用，未搜完的節點不寫入置換表。</li></ul></dd></div>
+    <div><dt>檔案</dt><dd><a data-src="src/lib/search.c"></a></dd></div>
+    <div><dt>測試</dt><dd><code>test_node_limit.py</code>，加上 <a href="#verify">_bench</a> 的 <code>moves</code> 或 <code>strength</code></dd></div>
+  </dl>
+</section>
+
+<section id="vcf">
+  <h2>算殺</h2>
+  <p><code>vcfFindWin</code> 尋找連續衝四的必勝走法，只在主搜索開始前執行一次。找到時直接回傳，不進入主搜索。</p>
+  <p>對手每次只有一個擋點，分支很少，所以能算得比主搜索更深。遇到下列情況會放棄該路線：</p>
+  <ul>
+    <li>對手已經有成五點，會先獲勝。</li>
+    <li>對手擋子時同時做出自己的四。</li>
+    <li>超過深度或節點上限。</li>
+  </ul>
+  <p>這個判斷可能漏掉必勝走法，但不會把不必勝的走法當成必勝。</p>
+  <dl class="facts">
+    <div><dt>檔案</dt><dd><a data-src="src/lib/vcf.c"></a></dd></div>
+    <div><dt>測試</dt><dd><code>test_vcf.py</code></dd></div>
+  </dl>
+</section>
+
+<section id="movegen">
+  <h2>候選走法</h2>
+  <p>棋盤空格很多，全部搜索的成本太高。<code>genMoves</code> 只考慮周圍 5×5 內有棋子的空格，依序做三件事：</p>
+  <ol>
+    <li><strong>立即勝負</strong>：自己能成五，或必須擋對手成五時，只回傳那一點。</li>
+    <li><strong>策略規則</strong>：依雙方現有的三與四，加入進攻點與防守點，給予固定高分。</li>
+    <li><strong>一般評分</strong>：用 <code>quickEvaluate</code> 為其餘空格評分。策略規則已產生超過 4 個候選時略過。</li>
+  </ol>
+  <p><code>selectTopMoves</code> 接著選出要搜索的候選：根節點 12 個，其他節點 10 個。分數達到 <code>FORCING_SCORE</code> 的候選不受數量限制。</p>
+  <dl class="facts">
+    <div class="must"><dt>必須成立</dt><dd><ul><li>黑棋的候選不包含禁手點。</li><li>同分候選依座標排序，各平台才會選出相同走法。</li></ul></dd></div>
+    <div><dt>檔案</dt><dd><a data-src="src/lib/movegen.c"></a>；<code>quickEvaluate</code> 在 <a data-src="src/lib/eval.c"></a></dd></div>
+    <div><dt>測試</dt><dd><code>test_sort_moves.py</code>、<code>test_select_top_moves.py</code>、<code>test_quick_evaluate.py</code></dd></div>
+  </dl>
+</section>
+
+<section id="eval">
+  <h2>局面評估</h2>
+  <p>搜索到達深度上限時，用 <code>evaluate</code> 估計局面好壞。計算方式是自己的棋型分數減去對手的棋型分數，再加上對手有四或三時的額外扣分。</p>
+  <div class="scroll"><table>
+    <thead><tr><th>函數</th><th>評分對象</th><th>使用時機</th></tr></thead>
+    <tbody>
+      <tr><td><code>evaluate</code></td><td>整個盤面</td><td>搜索到底時</td></tr>
+      <tr><td><code>quickEvaluate</code></td><td>單一空格，攻與防的價值相加</td><td>候選排序</td></tr>
+      <tr><td><code>checkWin</code></td><td>整個盤面是否已有人獲勝</td><td>每個搜索節點、每次實際落子後</td></tr>
+    </tbody>
+  </table></div>
+  <p><code>evaluate</code> 的權重放在 <code>evalParams</code>，由 Texel tuning 調整。黑白各一組，差別在防守係數。<code>quickEvaluate</code> 的權重是另外一組，寫在函數內。</p>
+  <dl class="facts">
+    <div><dt>檔案</dt><dd><a data-src="src/lib/eval.c"></a>；調參工具在 <code>src/_bench/texel/</code></dd></div>
+    <div><dt>測試</dt><dd><code>test_quick_evaluate.py</code>；改動權重後用 <a href="#verify">_bench</a> 的 <code>strength</code> 比較棋力</dd></div>
+  </dl>
+</section>
+
+<section id="pattern">
+  <h2>棋型</h2>
+  <p>引擎以一個點為中心，沿橫、直、兩條斜線各取 11 格，分類這條線形成的棋型。候選評分、局面評估與禁手判定都使用這個分類。</p>
+  <p>中心以外的 10 格各有三種狀態：空、己方、對方。邊界外視為對方。所有組合共 3<sup>10</sup> 種，第一次使用時全部算好存入 <code>patternTable</code>，之後只查表。</p>
+  <h3>示範：各種棋型</h3>
+  <p>選一個棋型看它的盤面。紅圈是中心的黑子，白子也代表邊界。</p>
+  <div class="strip wood" id="pt-cells" role="img"></div>
+  <p class="result" id="pt-result" aria-live="polite"></p>
+  <div class="presets" id="pt-presets" role="group" aria-label="棋型範例"></div>
+  <p>分類依據是「再下一子能變成什麼」：</p>
+  <ul>
+    <li>能成五的是四。成五點有兩個以上是活四類，一個是衝四類。</li>
+    <li>能成活四的是三。做法有兩種以上是活三類，一種是偏活三類。</li>
+    <li>只能成衝四的是純衝四三。</li>
+  </ul>
+  <dl class="facts">
+    <div class="must"><dt>必須成立</dt><dd><code>encodeWindow</code> 的編碼順序與 <code>initPatternTable</code> 的解碼順序相反且對應。</dd></div>
+    <div><dt>檔案</dt><dd><a data-src="src/lib/pattern.c"></a>、<a data-src="src/lib/pattern.h"></a></dd></div>
+    <div><dt>測試</dt><dd><code>test_pattern_table.py</code></dd></div>
+  </dl>
+</section>
+
+<section id="rules">
+  <h2>勝負與禁手</h2>
+  <p><code>judgeMove</code> 是單一落點的規則判定。落子檢查、候選產生與算殺都使用它。下圖的 × 是禁手點，紅圈是可以下的落點。</p>
+  <div class="rules" id="rule-boards"></div>
+  <p>判定順序：先看五連，再看長連，最後看三三與四四。五連與禁手同時形成時算勝。</p>
+  <p>三三需要再確認一步：兩個三都要能合法推進到活四，才算禁手。推進點本身是禁手時，那個三不計入。</p>
+  <dl class="facts">
+    <div class="must"><dt>必須成立</dt><dd>開局限制不在 C 引擎，而在 <code>GameState</code>。</dd></div>
+    <div><dt>檔案</dt><dd><a data-src="src/lib/lines.c"></a>：<code>judgeMove</code>、<code>winsAt</code>、<code>checkUnValid</code></dd></div>
+    <div><dt>測試</dt><dd><code>test_forbidden_rules.py</code></dd></div>
+  </dl>
+</section>
+
+<section id="state">
+  <h2>盤面狀態</h2>
+  <p>搜索會反覆落子與撤銷。引擎維護三張表，每次只更新受影響的格子，不必重新掃描棋盤。</p>
+  <div class="scroll"><table>
+    <thead><tr><th>表</th><th>內容</th><th>用途</th></tr></thead>
+    <tbody>
+      <tr><td><code>windowIdx</code></td><td>每格四個方向的棋型表索引，黑白各一份</td><td>查棋型</td></tr>
+      <tr><td><code>stoneList</code></td><td>雙方棋子的座標</td><td>統計整個盤面的棋型</td></tr>
+      <tr><td><code>neighborCount</code></td><td>每格周圍 5×5 的棋子數</td><td>篩選候選</td></tr>
+    </tbody>
+  </table></div>
+  <dl class="facts">
+    <div class="must"><dt>必須成立</dt><dd><ul><li>搜索中一律用 <code>placeStone</code> 與 <code>removeStone</code> 修改盤面。</li><li>三張表只在搜索期間有效，由 <code>idxValid</code> 標示。其他時候直接讀盤面。</li></ul></dd></div>
+    <div><dt>檔案</dt><dd><a data-src="src/lib/boardstate.c"></a></dd></div>
+    <div><dt>測試</dt><dd><code>test_window_index.py</code></dd></div>
+  </dl>
+</section>
+
+<section id="tt">
+  <h2>置換表</h2>
+  <p>不同的落子順序可能到達同一個盤面。置換表記住搜索過的盤面，避免重複計算。</p>
+  <ul>
+    <li><strong>鍵值</strong>：Zobrist 雜湊。每個座標與顏色對應一個固定亂數，盤面的雜湊值是所有棋子亂數的 XOR。落子與撤銷各做一次 XOR。</li>
+    <li><strong>內容</strong>：搜索深度、分數、分數類型（精確值、上界、下界）、最佳手。</li>
+    <li><strong>衝突</strong>：新紀錄直接覆蓋舊紀錄。</li>
+    <li><strong>清空時機</strong>：程式啟動與重玩。悔棋時保留。</li>
+  </ul>
+  <p>深度不足的紀錄不能使用分數，但最佳手仍用來決定搜索順序。</p>
+  <dl class="facts">
+    <div class="must"><dt>必須成立</dt><dd>逐手 XOR 的結果與整個盤面重算相同。每次搜索開始時會重算一次。</dd></div>
+    <div><dt>檔案</dt><dd><a data-src="src/lib/zobrist.c"></a></dd></div>
+    <div><dt>測試</dt><dd><code>test_zobrist.py</code></dd></div>
+  </dl>
+</section>
+
+<section id="verify">
+  <h2>測試與量測</h2>
+  <p>測試確認規則與接線正確。引擎變快或變強要用 <code>src/_bench/</code> 比較新舊版本。</p>
+  <div class="scroll"><table>
+    <thead><tr><th>想確認的事</th><th>使用</th></tr></thead>
+    <tbody>
+      <tr><td>規則、流程、桌面介面</td><td><code>pytest</code>，從 repo 根目錄執行</td></tr>
+      <tr><td>網頁版流程、WASM 與共享庫一致</td><td><code>npm test</code>，在 <code>web/</code> 執行</td></tr>
+      <tr><td>重構或加速後走法沒有改變</td><td><code>bench.py moves</code></td></tr>
+      <tr><td>調整權重或搜索策略後棋力沒有退步</td><td><code>bench.py strength</code></td></tr>
+      <tr><td>每手要等多久、節點上限該設多少</td><td><code>bench.py movestats</code></td></tr>
+      <tr><td>工作量是否減少</td><td><code>bench.py budget</code>、<code>bench.py cells</code></td></tr>
+      <tr><td>各函數的呼叫次數</td><td><code>bench.py hotspots</code></td></tr>
+    </tbody>
+  </table></div>
+  <h3>共用情境</h3>
+  <p><a data-src="src/tests/scenarios" data-dir></a> 的每個 JSON 是一連串操作與預期狀態。pytest 與 Vitest 讀取同一批檔案，用來確認兩份遊戲流程的行為相同。</p>
+  <p>需要引擎的 pytest 模組找不到共享庫時會略過，不會失敗。執行測試前先編譯，並確認結果沒有非預期的 skip。</p>
+  <p>量測方法與判讀標準見 <a data-src="src/_bench/README.md"></a>。</p>
+</section>
+
+<section id="delivery">
+  <h2>建置與發佈</h2>
+  <figure>
+    <div class="diagram" tabindex="0" role="region" aria-label="建置與發佈流程圖，可橫向捲動"><img src="diagrams/delivery.drawio.svg" width="1000" height="560" loading="lazy" alt="C 原始碼經 build.py 編成共享庫並打包成執行檔，經 build_wasm.py 編成 engine.wasm 並打包成網站。合併到 main 後部署 GitHub Pages，並由 release-please 維護 Release PR。"></div>
+  </figure>
+  <h3>在本機執行</h3>
+  <p>桌面版需要 Python 3.11 與 GCC：</p>
+<pre><code>pip install -r requirements.txt
+cd src
+python utils/build.py
+python Gomoku.py</code></pre>
+  <p>網頁版需要 Node 與 emsdk，<code>emcc</code> 要在 PATH 上：</p>
+<pre><code>python src/utils/build_wasm.py
+cd web
+npm ci
+npm run dev</code></pre>
+  <h3>發佈</h3>
+  <ul>
+    <li><strong>網頁版</strong>：每次合併到 <code>main</code> 都會測試並部署。</li>
+    <li><strong>桌面版</strong>：合併 release-please 開的 Release PR 後，打包 Windows、macOS、Linux 執行檔。</li>
+    <li><strong>版號</strong>：由 commit 前綴決定，不手動修改 <code>version.txt</code>，也不手動打 tag。</li>
+  </ul>
+  <dl class="facts">
+    <div><dt>檔案</dt><dd><a data-src="src/utils/build.py"></a>、<a data-src="src/utils/build_wasm.py"></a>、<a data-src="src/Gomoku.spec"></a>、<a data-src=".github/workflows" data-dir></a></dd></div>
+    <div><dt>打包檢查</dt><dd><code>smoke_test.py</code> 確認共享庫能載入並下一手，<code>verify_bundle.py</code> 確認執行檔包含共享庫與資源。</dd></div>
+  </dl>
+</section>
+
+<section id="change">
+  <h2>修改指南</h2>
+  <p>改動任何 C 檔案後，<code>build.py</code> 與 <code>build_wasm.py</code> 都要重新執行。</p>
+  <div class="scroll"><table>
+    <thead><tr><th>要改的內容</th><th>修改位置</th><th>還要做的事</th></tr></thead>
+    <tbody>
+      <tr><td>開局限制、悔棋、輪次</td><td><code>game_state.py</code>、<code>state.ts</code></td><td>新增或更新共用情境</td></tr>
+      <tr><td>對局階段、提示文字</td><td><code>Gomoku.py</code>、<code>controller.ts</code></td><td>新增或更新共用情境；文字有新字時重跑 <code>subset_font.py</code></td></tr>
+      <tr><td>規則說明文字</td><td><code>gomoku_ui.py</code>、<code>rules_text.ts</code></td><td>兩份內容相同；重跑 <code>subset_font.py</code></td></tr>
+      <tr><td>禁手與勝負</td><td><code>lines.c</code></td><td>在 <code>test_forbidden_rules.py</code> 補盤面</td></tr>
+      <tr><td>棋型分類</td><td><code>pattern.c</code></td><td>檢查 <code>eval.c</code> 與 <code>movegen.c</code> 使用的棋型碼，跑 <code>strength</code></td></tr>
+      <tr><td>評估權重</td><td><code>eval.c</code></td><td>跑 <code>strength</code>；改 <code>quickEvaluate</code> 時重新確認 <code>FORCING_SCORE</code></td></tr>
+      <tr><td>搜索加速，不改變走法</td><td><code>search.c</code> 等</td><td>跑 <code>moves</code>，走法必須完全相同</td></tr>
+      <tr><td>搜索深度、候選數量</td><td><code>types.h</code>、<code>search.c</code></td><td>跑 <code>strength</code>，並確認每手耗時</td></tr>
+      <tr><td>棋盤大小</td><td><code>types.h</code> 的 <code>BOARD_MAX</code></td><td>重新編譯；共用情境以 15 路撰寫，需另外調整</td></tr>
+      <tr><td>新增 C 模組</td><td><code>src/lib/</code></td><td>加入 <code>build.py</code> 的 <code>MODULES</code> 與 <code>ai_unity.c</code></td></tr>
+      <tr><td>讓介面呼叫新的 C 函數</td><td><code>Gomoku.py</code> 的 <code>Engine</code>、<code>wasm_engine.ts</code></td><td>宣告 ctypes 簽章；更新 <code>build_wasm.py</code> 的匯出清單與型別宣告</td></tr>
+    </tbody>
+  </table></div>
+  <h3>更新這份文件</h3>
+  <p>直接編輯 <code>docs/architecture/index.html</code>。圖用 <a href="https://app.diagrams.net/">draw.io</a> 開啟 <code>diagrams/</code> 的 <code>.drawio.svg</code>，改完直接存檔。最後執行 <code>pytest</code>。</p>
+</section>
+<nav class="pager" id="pager" aria-label="上一章與下一章"></nav>
+</main>
+</div>
+
+<script type="application/json" id="pattern-data">
+[
+  {"code": 2, "name": "活二", "cells": "....XX....."},
+  {"code": 3, "name": "活三", "cells": "....XXX...."},
+  {"code": 4, "name": "活四", "cells": "...XXXX...."},
+  {"code": 5, "name": "五連", "cells": "...XXXXX..."},
+  {"code": 6, "name": "眠二", "cells": "...OXX....."},
+  {"code": 7, "name": "純衝四眠三", "cells": "..OXXX....."},
+  {"code": 8, "name": "衝四", "cells": ".OXXXX....."},
+  {"code": 9, "name": "跳活三", "cells": "...X.XX..X."},
+  {"code": 10, "name": "跳活四", "cells": "..X.XXX.X.."},
+  {"code": 11, "name": "偏活跳三", "cells": "...X.XX...."},
+  {"code": 12, "name": "跳四", "cells": "...X.XXX..."},
+  {"code": 13, "name": "偏活三", "cells": "...XXX..X.."},
+  {"code": 14, "name": "純衝四跳三", "cells": "...X.X.X..."},
+  {"code": 15, "name": "長連", "cells": "..XXXXXX..."}
+]
+</script>
+<script type="application/json" id="replay-data">
+{"scenario": "undo_white.json", "steps": [
+  {"say": "玩家選擇執白。AI 執黑，先下。", "round": 1, "moves": [], "can_undo": false},
+  {"say": "AI 下在中心。", "round": 2, "moves": [[7, 7, 1]], "can_undo": false},
+  {"say": "玩家在中心 3×3 內落子。", "round": 3, "moves": [[7, 7, 1], [8, 8, 2]], "can_undo": false},
+  {"say": "AI 在中心 5×5 內落子。", "round": 4, "moves": [[7, 7, 1], [8, 8, 2], [6, 6, 1]], "can_undo": true},
+  {"say": "玩家落子。", "round": 5, "moves": [[7, 7, 1], [8, 8, 2], [6, 6, 1], [8, 6, 2]], "can_undo": false},
+  {"say": "AI 落子。", "round": 6, "moves": [[7, 7, 1], [8, 8, 2], [6, 6, 1], [8, 6, 2], [9, 7, 1]], "can_undo": true},
+  {"say": "玩家悔棋，撤回雙方各一手。手數從 6 回到 4，仍輪到白棋。", "round": 4, "moves": [[7, 7, 1], [8, 8, 2], [6, 6, 1]], "can_undo": true},
+  {"say": "玩家重新落子。", "round": 5, "moves": [[7, 7, 1], [8, 8, 2], [6, 6, 1], [8, 6, 2]], "can_undo": false}
+]}
+</script>
+<script>
+'use strict'
+const $ = (id) => document.getElementById(id)
+const REPO = 'https://github.com/Jx-study/metis-gomoku'
+
+// data-src 是 repo 內的路徑，連到 GitHub 上的檔案或目錄
+for (const a of document.querySelectorAll('a[data-src]')) {
+  const path = a.dataset.src
+  a.href = `${REPO}/${'dir' in a.dataset ? 'tree' : 'blob'}/main/${path}`
+  const code = document.createElement('code')
+  code.textContent = 'dir' in a.dataset ? path + '/' : path
+  a.append(code)
+}
+
+// ---------- 章節切換，一次顯示一章 ----------
+const side = $('side')
+const menu = $('menu')
+const links = [...side.querySelectorAll('a')]
+const sections = links.map((a) => $(a.hash.slice(1)))
+
+function setMenu(open) {
+  side.classList.toggle('open', open)
+  menu.setAttribute('aria-expanded', open)
+}
+menu.onclick = () => setMenu(!side.classList.contains('open'))
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !side.classList.contains('open')) return
+  setMenu(false)
+  menu.focus()
+})
+document.addEventListener('click', (e) => {
+  if (!side.contains(e.target) && !menu.contains(e.target)) setMenu(false)
+})
+// 點目前所在的章節不會觸發 hashchange，選單要在這裡關
+side.addEventListener('click', (e) => { if (e.target.closest('a')) setMenu(false) })
+
+function pagerLink(i, prefix) {
+  return links[i] ? `<a class="btn" href="${links[i].hash}">${prefix}：${links[i].textContent}</a>` : ''
+}
+function showChapter() {
+  const i = Math.max(0, links.findIndex((a) => a.hash === location.hash))
+  sections.forEach((s, k) => { s.hidden = k !== i })
+  links.forEach((a, k) => { k === i ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current') })
+  $('now').textContent = links[i].textContent
+  document.title = `${links[i].textContent}：Gomoku AI 系統架構`
+  $('pager').innerHTML = pagerLink(i - 1, '上一章') + pagerLink(i + 1, '下一章')
+  scrollTo(0, 0)
+}
+addEventListener('hashchange', showChapter)
+showChapter()
+
+// ---------- 棋盤繪製 ----------
+// stones 是 [x, y, 顏色, 文字]，ring 圈出一顆棋子，cross 標出禁手點；座標從 0 開始
+function drawBoard(n, stones, { ring, cross } = {}) {
+  let s = '<g stroke="#5a3c1e" fill="none" shape-rendering="crispEdges">'
+  for (let i = 0; i < n; i++) s += `<path vector-effect="non-scaling-stroke" d="M0 ${i + .5}H${n}M${i + .5} 0V${n}"/>`
+  s += '</g>'
+  for (const [x, y, c, label = ''] of stones) {
+    s += `<circle cx="${x + .5}" cy="${y + .55}" r=".46" fill="#4a2d19" opacity=".35"/>`
+      + `<circle cx="${x + .5}" cy="${y + .5}" r=".46" fill="url(#stone-${c === 1 ? 'black' : 'white'})"/>`
+      + `<text x="${x + .5}" y="${y + .66}" font-size=".44" text-anchor="middle" fill="${c === 1 ? '#fff' : '#1d1510'}">${label}</text>`
+  }
+  if (ring) s += `<circle cx="${ring[0] + .5}" cy="${ring[1] + .5}" r=".49" fill="none" stroke="#a31f18" stroke-width=".07"/>`
+  if (cross) s += `<path d="M${cross[0] + .27} ${cross[1] + .27}l.46 .46m0 -.46l-.46 .46" stroke="#4a4a4a" stroke-width=".08"/>`
+  return s
+}
+
+// ---------- 悔棋示範 ----------
+const replay = JSON.parse($('replay-data').textContent)
+let step = 0
+function showStep() {
+  const s = replay.steps[step]
+  const stones = s.moves.map(([x, y, c], i) => [x - 3, y - 3, c, i + 1])
+  const last = stones.at(-1)
+  $('rp-board').innerHTML = drawBoard(9, stones, { ring: last })
+  $('rp-say').textContent = s.say
+  $('rp-step').textContent = `${step + 1} / ${replay.steps.length}`
+  $('rp-round').textContent = s.round
+  $('rp-count').textContent = s.moves.length
+  $('rp-undo').textContent = s.can_undo ? '是' : '否'
+  $('rp-black').className = s.round % 2 === 1 ? 'active' : ''
+  $('rp-white').className = s.round % 2 === 0 ? 'active' : ''
+  $('rp-prev').disabled = step === 0
+  $('rp-next').disabled = step === replay.steps.length - 1
+}
+$('rp-prev').onclick = () => { step--; showStep() }
+$('rp-next').onclick = () => { step++; showStep() }
+showStep()
+
+// ---------- 棋型範例 ----------
+// cells 是 11 格：. 空格、X 黑子、O 白子或邊界，中心固定為 X
+const CELL = { '.': ['', '空'], X: ['black', '黑'], O: ['white', '白'] }
+const patternCells = Array.from({ length: 11 }, () => {
+  const cell = document.createElement('span')
+  cell.append(document.createElement('i'))
+  $('pt-cells').append(cell)
+  return cell
+})
+const patterns = JSON.parse($('pattern-data').textContent)
+const patternButtons = patterns.map((pattern) => {
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'btn'
+  b.textContent = pattern.name
+  b.onclick = () => showPattern(pattern)
+  $('pt-presets').append(b)
+  return b
+})
+function showPattern({ code, name, cells }) {
+  patternCells.forEach((cell, i) => { cell.firstChild.className = CELL[cells[i]][0] })
+  $('pt-cells').setAttribute('aria-label', `${name}：${[...cells].map((c) => CELL[c][1]).join('')}`)
+  $('pt-result').textContent = `${name}（棋型碼 ${code}）`
+  patternButtons.forEach((b, i) => b.setAttribute('aria-pressed', patterns[i].code === code))
+}
+showPattern(patterns[1])
+
+// ---------- 規則範例，座標是對落點的偏移 ----------
+const EXAMPLES = [
+  { name: '三三：禁手', note: '橫、直各形成一個活三。', b: [[1, 0], [2, 0], [0, 1], [0, 2]] },
+  { name: '四四：禁手', note: '橫、直各形成一個四。', b: [[1, 0], [2, 0], [3, 0], [0, 1], [0, 2], [0, 3]], w: [[-1, 0], [0, -1]] },
+  { name: '長連：禁手', note: '黑棋連成六子。', b: [[-2, 0], [-1, 0], [1, 0], [2, 0], [3, 0]] },
+  { name: '四三：可以下', note: '一個四加一個活三，是黑棋主要的獲勝方式。', b: [[1, 0], [2, 0], [3, 0], [0, 1], [0, 2]], w: [[-1, 0]], play: 1 },
+  { name: '五連與三三同時形成：黑勝', note: '五連優先於禁手。', b: [[-2, 0], [-1, 0], [1, 0], [2, 0], [0, 1], [0, 2], [1, 1], [2, 2]], play: 1 },
+  { name: '白棋長連：白勝', note: '白棋沒有禁手。', w: [[-2, 0], [-1, 0], [1, 0], [2, 0], [3, 0]], play: 2 },
+]
+$('rule-boards').innerHTML = EXAMPLES.map(({ name, note, b = [], w = [], play }) => {
+  const at = (list, c) => list.map(([x, y]) => [x + 4, y + 4, c])
+  const stones = [...at(b, 1), ...at(w, 2), ...(play ? at([[0, 0]], play) : [])]
+  const mark = play ? { ring: [4, 4] } : { cross: [4, 4] }
+  return `<figure><svg class="board wood" viewBox="0 0 9 9" role="img" aria-label="${name}">${drawBoard(9, stones, mark)}</svg><figcaption><b>${name}</b>${note}</figcaption></figure>`
+}).join('')
+</script>
+</body>
+</html>
