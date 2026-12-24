@@ -15,7 +15,8 @@ from build import MODULES
 
 EXPORTED_FUNCTIONS = [
     "_getBoardMax", "_initZobristTable", "_initTranspositionTable",
-    "_aiRound", "_checkWin", "_checkUnValid", "_malloc", "_free",
+    "_aiRound", "_checkWin", "_checkUnValid",
+    "_setNodeLimit", "_getSearchNodes", "_malloc", "_free",
 ]
 
 FLAGS = [
@@ -28,7 +29,7 @@ FLAGS = [
     "-sSTACK_SIZE=8MB",
 ]
 
-# 指標與 int 在 wasm32 都是 number；盤面為 BOARD_MAX x BOARD_MAX 個 int32，board[y][x]
+# 指標與 int 在 wasm32 都是 number，long long 是 bigint；盤面為 BOARD_MAX x BOARD_MAX 個 int32，board[y][x]
 TYPE_DECLARATION = """export interface EngineModule {
   HEAP32: Int32Array;
   _getBoardMax(): number;
@@ -37,6 +38,8 @@ TYPE_DECLARATION = """export interface EngineModule {
   _aiRound(board: number, ai: number, roundCounter: number, bestx: number, besty: number): void;
   _checkWin(board: number, minX: number, maxX: number, minY: number, maxY: number, player: number): number;
   _checkUnValid(board: number, x: number, y: number, player: number): number;
+  _setNodeLimit(limit: bigint): void;
+  _getSearchNodes(): bigint;
   _malloc(size: number): number;
   _free(ptr: number): void;
 }

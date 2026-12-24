@@ -127,6 +127,15 @@ evaluate()                      靜態評估，結果存入 Zobrist 置換表
 
 ## 開發
 
+### 系統架構
+
+桌面版（Python / pygame-ce）與網頁版（React / TypeScript）共用同一份 C 引擎，分別透過共享庫與 WebAssembly 呼叫。
+
+![系統架構圖](docs/architecture/diagrams/overview.drawio.svg)
+
+- **完整架構文件**：`docs/architecture/index.html`（含各模組說明、互動示範與修改指南，於本地以瀏覽器開啟）
+- **其他流程圖**：[對局流程](docs/architecture/diagrams/game-flow.drawio.svg)、[AI 落子流程](docs/architecture/diagrams/ai-move.drawio.svg)、[建置與發佈](docs/architecture/diagrams/delivery.drawio.svg)
+
 ### 專案結構
 
 ```
@@ -156,6 +165,7 @@ metis-gomoku/
 │   ├── src/game/              遊戲流程與引擎介面
 │   ├── src/components/        畫面元件
 │   └── tests/                 Vitest 測試
+├── docs/architecture/         系統架構文件與流程圖
 ├── project/                   競賽版本歷史（v1–v3）
 └── Player_Vs_Ai/              人機對戰版本歷史
 ```

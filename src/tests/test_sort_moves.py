@@ -231,3 +231,26 @@ class TestAiRoundSentinelWhenNoLegalMove:
         stones = [(x, y, board[y][x]) for y in range(15) for x in range(15) if board[y][x]]
         x, y = ai_round(stones, WHITE, len(stones) + 1)
         assert (x, y) == gap, f"唯一合法點是 {gap}，實際回傳 ({x}, {y})"
+
+
+class TestWhiteOverlineDefense:
+    """白棋填入中間空點成六連獲勝時，盤上沒有任何「四」棋型，黑棋仍須擋。"""
+
+    # 橫排 y=7：白 (3,7)(4,7) 空 (5,7) 白 (6,7)(7,7)(8,7)
+    WHITE_ROW = [(x, 7, WHITE) for x in (3, 4, 6, 7, 8)]
+
+    @pytest.mark.parametrize("black", [
+        pytest.param([(2, 7), (9, 7), (7, 3), (11, 11), (3, 12)], id="both-ends-closed"),
+        pytest.param([(2, 7), (9, 7), (5, 5), (10, 5), (12, 9)], id="both-ends-closed-near-black"),
+        pytest.param([(7, 5), (8, 5), (3, 10), (11, 9), (12, 2)], id="both-ends-open"),
+    ])
+    def test_black_blocks_the_overline_point(self, sort_moves, ai_round, black):
+        stones = [(x, y, BLACK) for x, y in black] + self.WHITE_ROW
+        assert [(x, y) for x, y, _ in sort_moves(stones, BLACK)] == [(5, 7)]
+        assert ai_round(stones, BLACK, len(stones) + 1) == (5, 7)
+
+    def test_white_takes_its_overline_point_before_blocking(self, sort_moves):
+        """黑棋同時有四時，白棋要直接下長連獲勝，不是去擋。"""
+        black_four = [(2, 7), (9, 7), (3, 2), (4, 2), (5, 2), (6, 2)]
+        stones = [(x, y, BLACK) for x, y in black_four] + self.WHITE_ROW
+        assert [(x, y) for x, y, _ in sort_moves(stones, WHITE)] == [(5, 7)]

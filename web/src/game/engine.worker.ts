@@ -4,7 +4,7 @@
 import createEngine from '../wasm/engine.mjs'
 import wasmUrl from '../wasm/engine.wasm?url'
 import type { EngineRequest, WorkerMessage } from './engine'
-import { WasmEngine } from './wasm_engine'
+import { AI_NODE_LIMIT, WasmEngine } from './wasm_engine'
 
 let engine: WasmEngine
 
@@ -17,6 +17,7 @@ const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e)
 const ready = createEngine({ locateFile: () => wasmUrl }).then(
   (mod) => {
     engine = new WasmEngine(mod)
+    engine.setNodeLimit(AI_NODE_LIMIT)
     post({ type: 'ready', boardMax: engine.boardMax })
   },
   (e) => {

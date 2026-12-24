@@ -8,6 +8,7 @@
 `GameController` 不依賴 pygame；AI 用假引擎控制何時回傳。找不到共享庫時
 整個模組 skip（`Gomoku` 在 import 時就會載入共享庫）。
 """
+import ctypes
 import os
 import sys
 
@@ -25,7 +26,9 @@ def gomoku():
         import Gomoku
     except OSError as exc:     # 找不到共享庫
         pytest.skip(f"無法載入共享庫：{exc}")
-    return Gomoku
+    yield Gomoku
+    # Engine() 會設節點上限；同一程序的其他測試共用這顆 dll
+    Gomoku.ai_lib.setNodeLimit(0)
 
 
 @pytest.fixture
@@ -447,6 +450,18 @@ class TestRealEngineWiring:
             board[y][x] = 1
         assert (mid, mid) in engine.forbidden_points(board)
         assert (0, 0) not in engine.forbidden_points(board)
+
+
+class TestNodeLimit:
+    """每手最長等待時間靠節點上限控制，Engine 沒有交給 C 端就等於不限。"""
+
+    def test_engine_applies_limit_and_reset_keeps_it(self, gomoku):
+        lib = gomoku.ai_lib
+        lib.getNodeLimit.restype = ctypes.c_longlong
+        lib.setNodeLimit(0)
+        engine = gomoku.Engine()
+        engine.reset()
+        assert lib.getNodeLimit() == gomoku.const.AI_NODE_LIMIT > 0
 
 
 class TestRecordPlayerWin:

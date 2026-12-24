@@ -122,7 +122,7 @@ PROF_NOISY_CALLS = 100_000
 # 插樁的函數：(顯示名, 計數器符號, 取秒數的函數名或 None)
 PROFILED = [
     ("miniMax",       "g_miniMaxCalls",       None),
-    ("sortMoves",     "g_sortMovesCalls",     "getSortMovesSeconds"),
+    ("genMoves",      "g_genMovesCalls",      "getGenMovesSeconds"),
     ("endGame",       "g_endGameCalls",       "getEndGameSeconds"),
     ("evaluate",      "g_evaluateCalls",      "getEvaluateSeconds"),
     ("quickEvaluate", "g_quickEvaluateCalls", "getQuickEvaluateSeconds"),
@@ -139,7 +139,7 @@ def profile_hotspots(dll_path="./ai_profiled.dll"):
 
     整套流程由 `python bench.py hotspots` 代跑（生成、編譯、量測、刪掉生成物）。
 
-    這些秒數是 inclusive 且互相巢狀的（checkLine 被 evaluate/sortMoves/endGame 呼叫），
+    這些秒數是 inclusive 且互相巢狀的（checkLine 被 evaluate/genMoves/endGame 呼叫），
     所以不能相加當 100%。每一行各自讀作「該函數的總耗時佔這一手的比例」。
     miniMax 是遞迴的，inclusive 時間等於整次搜索，因此只計次不計時。
 

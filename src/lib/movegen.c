@@ -24,7 +24,7 @@ bool hasAdjacentPiece(int board[BOARD_MAX][BOARD_MAX], int x, int y) {
 }
 
 // 通用走法的合法性判斷：非空位、有鄰子、黑棋不犯禁手
-// sortMoves 的一般迴圈與零候選 fallback 共用，避免兩處各自維護同一條規則
+// genMoves 的一般迴圈與零候選 fallback 共用，避免兩處各自維護同一條規則
 static inline bool isCandidateLegal(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player) {
     if (board[y][x] != 0 || !hasAdjacentPiece(board, x, y)) return false;
     if (player == 1 && checkUnValid(board, x, y, player) != 1) return false;
@@ -42,7 +42,7 @@ int Big_Small(const void* a, const void* b) {
 }
 
 // 快速處理勝局/敗局
-// selfCanFive / oppCanFive 由呼叫端從棋型計數導出，見 sortMoves
+// selfCanFive / oppCanFive 由呼叫端從棋型計數導出，見 genMoves
 int endGame(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *bestY, int minX, int maxX, int minY, int maxY, int currentPlayer, bool selfCanFive, bool oppCanFive){
     int counter =0;
     // counter 併進 for 的遞增段：迴圈體現在有 continue，留在體末會漏遞增
@@ -68,8 +68,8 @@ int endGame(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *bestY, int minX, i
     return 0;
 }
 
-// 啓發式函數Heuristic Function：快速評估落點后排序
-void sortMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int minX, int maxX, int minY, int maxY, int player) {
+// 啓發式函數Heuristic Function：快速評估落點，產生未排序的候選
+void genMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int minX, int maxX, int minY, int maxY, int player) {
     *count = 0;
 
     // 統計當前AI和玩家的棋形數
@@ -82,6 +82,9 @@ void sortMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int min
     // 併入五連與長連：根節點不經 checkWin，盤上已成五時 endGame 仍須掃
     bool selfCanFive = (my_now[4] + my_now[5] + my_now[8] + my_now[10] + my_now[12] + my_now[15]) > 0;
     bool oppCanFive  = (op_now[4] + op_now[5] + op_now[8] + op_now[10] + op_now[12] + op_now[15]) > 0;
+    // 白棋填空成長連也獲勝，但這種勝點沒有「四」棋型碼，雙方都要掃描
+    if (player == 1) oppCanFive = true;
+    else selfCanFive = true;
 
     // 最高優先級：檢查是否有立即獲勝的棋路
     int bestX = -1, bestY = -1;
@@ -179,12 +182,7 @@ void sortMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int min
     }
     // 已知限制：策略走法超過 4 個時跳過通用評估，一般著法根本沒生成
     // 截斷延伸只救得回已生成的強制手
-    if (*count > 4) {
-        // 這條出口也必須排序：呼叫端的截斷延伸靠降冪才能在第一個低於門檻處停下
-        // 策略哨兵分數本身不遞減
-        qsort(moves, *count, sizeof(Move), Big_Small);
-        return;
-    }
+    if (*count > 4) return;
     // 若無適用策略：通用走法评估
     for (int x = minX; x <= maxX; x++) {
         for (int y = minY; y <= maxY; y++) {
@@ -199,7 +197,6 @@ void sortMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int min
         }
     }
 
-    // 錯誤檢查和排序
     // 保底：0 分孤立點會被上面的 if 濾光，仍需回傳合法點
     if (*count == 0) {
         for (int x = minX; x <= maxX && *count == 0; x++) {
@@ -210,7 +207,50 @@ void sortMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int min
             }
         }
     }
-    if (*count == 0) return;  // 搜索框內真的無合法點，findBestMove 會留下 -1 哨兵
+    // 仍為 0 表示搜索框內真的無合法點，findBestMove 會留下 -1 哨兵
+}
 
+// 與 Big_Small 同序的整數鍵，大者在前；單一整數比較比逐欄比較快
+static inline long long orderKey(const Move *m) {
+    return (long long)m->score * (BOARD_MAX * BOARD_MAX) - (m->y * BOARD_MAX + m->x);
+}
+
+/* 返回值：會被搜索的候選數，這些候選已排在 moves 最前面，其餘順序不定 */
+int selectTopMoves(Move *moves, int count, int topN, int firstX, int firstY) {
+    int n = 0;
+    // 指定手不受截斷限制；同一點可能重複出現，取分數最高的那筆
+    int first = -1;
+    for (int i = 0; i < count; i++) {
+        if (moves[i].x != firstX || moves[i].y != firstY) continue;
+        if (first < 0 || moves[i].score > moves[first].score) first = i;
+    }
+    if (first >= 0) {
+        Move m = moves[first];
+        moves[first] = moves[0];
+        moves[0] = m;
+        n = 1;
+    }
+    for (; n < count; n++) {
+        int best = n;
+        long long bestKey = orderKey(&moves[n]);
+        for (int i = n + 1; i < count; i++) {
+            long long key = orderKey(&moves[i]);
+            if (key > bestKey) {
+                bestKey = key;
+                best = i;
+            }
+        }
+        // 截斷保險：強制著法（成四/擋四等級）不受 topN 限制
+        if (n >= topN && moves[best].score < FORCING_SCORE) break;
+        Move m = moves[best];
+        moves[best] = moves[n];
+        moves[n] = m;
+    }
+    return n;
+}
+
+// 完整排序版，供檢查全部候選時使用；搜索改用 selectTopMoves
+void sortMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int minX, int maxX, int minY, int maxY, int player) {
+    genMoves(board, moves, count, minX, maxX, minY, maxY, player);
     qsort(moves, *count, sizeof(Move), Big_Small);
 }

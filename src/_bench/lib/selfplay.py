@@ -1,7 +1,10 @@
 """自動對弈：兩個 ai.dll 互戰 N 局，統計勝負。棋力改動的迴歸驗證工具。
 
 用法:
-    python selfplay.py <dllA> <dllB> [games=20] [--quiet]
+    python selfplay.py <dllA> <dllB> [games=20] [--quiet] [--pgn <file>]
+                       [--stats <csv>] [--node-limit N]
+
+--stats 記錄每手耗時與節點數；--node-limit 只套在 dllB（新版）。
 
 注意: dllA/dllB 必須是不同檔案路徑。ctypes 對同一路徑回傳同一個已載入
 模組，兩個「引擎」會共用同一份 transpositionTable / currentZobristKey。
@@ -14,9 +17,13 @@
 用途二: 同一套 harness 也是產生訓練棋譜的基礎；
     加 --pgn <file> 可把每局走法序列與結果存檔供後續分析/調參使用。
 """
+import csv
 import ctypes
 import os
 import sys
+import time
+
+import move_stats
 
 # 腳本化開局池（黑1中心、白2在3x3內、黑3在5x5內），以中心點的偏移表示。
 #
@@ -62,6 +69,13 @@ def load(path):
     lib.aiRound.restype = None
     lib.aiRound.argtypes = [ctypes.POINTER(CBoard), ctypes.c_int, ctypes.c_int,
                             ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+    # 舊版 dll 沒有這些函數，統計欄留空
+    for name in ("getSearchNodes", "getVcfNodes"):
+        if hasattr(lib, name):
+            getattr(lib, name).restype = ctypes.c_longlong
+    if hasattr(lib, "setNodeLimit"):
+        lib.setNodeLimit.restype = None
+        lib.setNodeLimit.argtypes = [ctypes.c_longlong]
     lib.initZobristTable()
     return lib
 
@@ -86,17 +100,20 @@ def judge(board, x, y, p):
     禁手判負的局會被記錄下來（見 main 的 fouls 統計），建議抽樣人工複核
     兩邊判定是否一致。不一致會產生假性敗局，污染勝率。
     """
-    for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):
-        n = line_len(board, x, y, dx, dy, p)
-        if n == 5 or (n > 5 and p == 2):
-            return 'win'
-        if n > 5 and p == 1:
-            return 'foul'
+    lens = [line_len(board, x, y, dx, dy, p) for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1))]
+    # 黑棋同一手成五與長連時，成五優先
+    if 5 in lens:
+        return 'win'
+    if max(lens) > 5:
+        return 'win' if p == 2 else 'foul'
     return None
 
 
-def play_game(black, white, opening, verbose=True):
-    """回傳 (winner, moves, reason)。winner: 1=黑 2=白 0=和局。"""
+def play_game(black, white, opening, verbose=True, on_move=None):
+    """回傳 (winner, moves, reason)。winner: 1=黑 2=白 0=和局。
+
+    on_move(engine, player, round, seconds) 在引擎每次回傳走法後呼叫。
+    """
     board = [[0] * BOARD_MAX for _ in range(BOARD_MAX)]
     moves = []
     for (x, y, p) in opening:
@@ -118,7 +135,10 @@ def play_game(black, white, opening, verbose=True):
             for j in range(BOARD_MAX):
                 cb[i][j] = board[i][j]
         bx, by = ctypes.c_int(-1), ctypes.c_int(-1)
+        start = time.perf_counter()
         engines[p].aiRound(ctypes.byref(cb), p, rc, ctypes.byref(bx), ctypes.byref(by))
+        if on_move:
+            on_move(engines[p], p, rc, time.perf_counter() - start)
         x, y = bx.value, by.value
 
         # 哨兵值：引擎找不到合法走法，不是犯規，當和局處理
@@ -147,18 +167,33 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     a_path, b_path = sys.argv[1], sys.argv[2]
-    rest = [a for a in sys.argv[3:] if not a.startswith('--')]
+    # 帶值的旗標連值一起取走，否則值會被當成局數
+    rest, opts = [], {}
+    args = iter(sys.argv[3:])
+    for arg in args:
+        if arg in ('--pgn', '--stats', '--node-limit'):
+            opts[arg] = next(args, None)
+            if opts[arg] is None:
+                sys.exit(f"error: {arg} 需要一個值")
+        elif not arg.startswith('--'):
+            rest.append(arg)
     games = int(rest[0]) if rest else 20
     quiet = '--quiet' in sys.argv
-    pgn = None
-    if '--pgn' in sys.argv:
-        pgn = sys.argv[sys.argv.index('--pgn') + 1]
+    pgn = opts.get('--pgn')
+    stats_path = opts.get('--stats')
+    node_limit = int(opts.get('--node-limit', 0))
 
     if os.path.abspath(a_path) == os.path.abspath(b_path):
         sys.exit("error: both paths point to the same file; ctypes would share one "
                  "module (and one transposition table). Copy the dll to a second name.")
 
     A, B = load(a_path), load(b_path)
+    if node_limit:
+        if not hasattr(B, "setNodeLimit"):
+            sys.exit(f"error: {b_path} 沒有 setNodeLimit()，--node-limit 只能套在新版 dll")
+        B.setNodeLimit(node_limit)
+    names = {id(A): os.path.basename(a_path), id(B): os.path.basename(b_path)}
+    move_rows = []
     score = {a_path: 0.0, b_path: 0.0}
     reasons = {}
     records = []
@@ -171,7 +206,15 @@ def main():
         black_path, white_path = (a_path, b_path) if a_is_black else (b_path, a_path)
         black, white = (A, B) if a_is_black else (B, A)
 
-        w, moves, reason = play_game(black, white, opening, verbose=not quiet)
+        def on_move(eng, p, rc, seconds, game=g + 1):
+            move_rows.append({
+                "engine": names[id(eng)], "game": game, "round": rc, "player": p,
+                "seconds": f"{seconds:.4f}",
+                "nodes": eng.getSearchNodes() if hasattr(eng, "getSearchNodes") else "",
+                "vcf_nodes": eng.getVcfNodes() if hasattr(eng, "getVcfNodes") else "",
+            })
+
+        w, moves, reason = play_game(black, white, opening, verbose=not quiet, on_move=on_move)
         reasons[reason] = reasons.get(reason, 0) + 1
         if w == 1:
             score[black_path] += 1
@@ -205,6 +248,14 @@ def main():
             for moves, w in records:
                 f.write(' '.join(f"{x},{y},{p}" for x, y, p in moves) + f" result={w}\n")
         print(f"  wrote {len(records)} games to {pgn}")
+
+    if stats_path:
+        with open(stats_path, 'w', newline='', encoding='utf-8') as f:
+            writer = csv.DictWriter(f, fieldnames=move_stats.FIELDS)
+            writer.writeheader()
+            writer.writerows(move_rows)
+        print(f"\n  wrote {len(move_rows)} moves to {stats_path}")
+        print(move_stats.summarize(move_rows))
 
 
 if __name__ == "__main__":

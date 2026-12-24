@@ -207,6 +207,39 @@ class TestVcfFindsForcedWin:
             pos = pos + [(blocks[0][0], blocks[0][1], BLACK)]
         pytest.fail("6 手之內沒有下出活四或成五")
 
+    def test_sees_five_point_beyond_the_initial_stone_extent(self, ai):
+        """連殺途中的成五點落在根節點棋子外框 2 格以外，仍要算得到。
+
+        實戰第 15 手後的局面：白 (1,3) 衝四、黑擋 (1,2)、白 (2,2) 活四，
+        其中一個成五點 (0,4) 在外框外 3 格。
+        """
+        pos = [
+            (1, -2, BLACK), (2, -2, BLACK), (3, -2, BLACK), (0, -1, BLACK),
+            (3, -1, BLACK), (-1, 0, BLACK), (0, 0, BLACK), (2, 0, BLACK),
+            (0, -2, WHITE), (1, -1, WHITE), (2, -1, WHITE), (1, 0, WHITE),
+            (4, 0, WHITE), (1, 1, WHITE), (3, 1, WHITE),
+        ]
+        open_four = pos + [(1, 3, WHITE), (1, 2, BLACK), (2, 2, WHITE)]
+        assert sorted(ai.five_points(open_four, WHITE)) == [(0, 4), (5, -1)]
+
+        found, move = ai.vcf(pos, WHITE)
+        assert found, "成五點在外框外，VCF 漏掉連殺"
+        assert move == (1, 3)
+
+    def test_sees_five_point_beyond_extent_in_late_game(self, ai):
+        """同上，實戰第 49 手後的局面：成五點 (13,4) 在棋子外框 2 格以外。"""
+        game = [
+            (7, 7), (6, 6), (8, 6), (6, 8), (7, 5), (6, 4), (6, 7), (8, 7), (7, 8), (7, 6),
+            (5, 6), (8, 9), (6, 5), (5, 5), (7, 4), (8, 3), (4, 7), (3, 8), (4, 6), (4, 5),
+            (9, 5), (10, 4), (4, 9), (4, 8), (5, 8), (3, 6), (2, 11), (3, 10), (3, 9), (2, 9),
+            (8, 5), (10, 5), (6, 3), (9, 6), (5, 7), (3, 7), (5, 9), (5, 10), (4, 1), (5, 2),
+            (1, 8), (10, 6), (6, 9), (7, 9), (10, 7), (10, 3), (10, 2), (9, 4), (7, 2),
+        ]
+        pos = [(x - 7, y - 7, WHITE if i % 2 else BLACK) for i, (x, y) in enumerate(game)]
+        found, move = ai.vcf(pos, WHITE)
+        assert found, "成五點在外框外，VCF 漏掉連殺"
+        assert move == (12 - 7, 3 - 7)
+
 
 class TestNoFalseWin:
     """保守性回歸：寧可漏殺，不可誤判必勝。"""
@@ -246,3 +279,22 @@ class TestBudget:
         """沒有四可沖的局面，算殺應該在第一層就返回，不能燒掉節點預算。"""
         ai.vcf([(0, 0, WHITE), (1, 1, BLACK), (2, 2, WHITE), (3, 3, BLACK)], WHITE)
         assert ai.vcf_nodes() <= 2
+
+    def test_transposed_fours_do_not_exhaust_budget(self, ai):
+        """同樣的衝四換順序會走到同一盤面；重複計算會在找到必勝前用完預算。"""
+        black = [(0, 0), (-2, -1), (-2, 1), (-1, 1), (-3, 1), (-4, 1), (-3, 0), (-3, -1),
+                 (-1, 2), (-4, 2), (-2, -2), (-1, 3), (-5, 3), (-2, 4), (1, 1), (-6, 4),
+                 (2, 2), (-4, 4), (2, 3), (2, 4), (3, 3), (-3, 4), (0, 4), (5, 1),
+                 (0, 5), (1, 2), (3, 2), (3, 1), (4, 0), (5, -1), (5, 0), (4, 1),
+                 (6, 1), (4, -1), (3, 6), (4, -2), (5, 3), (4, 3), (3, -4), (-5, -1)]
+        white = [(-1, 0), (0, -1), (1, -2), (-2, 2), (0, 1), (-5, 1), (-5, 2), (-3, 2),
+                 (-6, 2), (-4, -1), (-3, -3), (-5, 0), (-2, 0), (-1, 5), (0, 2), (-7, 5),
+                 (-1, -1), (-4, 3), (0, 3), (2, 5), (4, 4), (-5, 4), (-1, 4), (1, 5),
+                 (2, 1), (4, 2), (1, 4), (3, 0), (1, 3), (6, -2), (5, -2), (6, -1),
+                 (7, 1), (4, 7), (3, -2), (4, -3), (5, 2), (6, 3), (-5, -2)]
+        pos = [(x, y, BLACK) for x, y in black] + [(x, y, WHITE) for x, y in white]
+        for _ in range(2):   # 第二次不受前一次的記錄影響
+            found, move = ai.vcf(pos, WHITE)
+            assert found, f"用了 {ai.vcf_nodes()} 個節點仍沒找到必勝"
+            assert move == (1, 0)
+        assert ai.vcf_nodes() < 10000
