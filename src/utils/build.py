@@ -14,8 +14,8 @@ import sys
 from pathlib import Path
 
 MODULES = [
-    "zobrist.c", "pattern.c", "boardstate.c", "lines.c",
-    "eval.c", "movegen.c", "vcf.c", "search.c",
+    "zobrist.c", "pattern.c", "fastboard.c", "boardstate.c",
+    "lines.c", "eval.c", "movegen.c", "vcf.c", "search.c",
 ]
 
 EXT_BY_SYSTEM = {"Windows": "dll", "Linux": "so", "Darwin": "dylib"}

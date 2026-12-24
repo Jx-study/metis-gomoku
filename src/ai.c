@@ -31,9 +31,7 @@ void getBounds(int board[BOARD_MAX][BOARD_MAX], int *minX, int *maxX, int *minY,
 static int vcfProbeImpl(int board[BOARD_MAX][BOARD_MAX], int attacker, int *wx, int *wy) {
     int minX, maxX, minY, maxY;
     getBounds(board, &minX, &maxX, &minY, &maxY);
-    rebuildWindowIndex(board);
-    rebuildNeighborCount(board);
-    rebuildStoneList(board);
+    rebuildBoardState(board);
     return vcfFindWin(board, attacker, minX, maxX, minY, maxY, wx, wy);
 }
 

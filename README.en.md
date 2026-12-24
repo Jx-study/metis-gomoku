@@ -53,7 +53,7 @@ python Gomoku.py
 
 ```bash
 cd src/
-gcc -O2 -I lib -shared -fPIC -o ai.dll lib/zobrist.c lib/pattern.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
+gcc -O2 -I lib -shared -fPIC -o ai.dll lib/zobrist.c lib/pattern.c lib/fastboard.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
 ```
 
 Do not use a `lib/*.c` glob: `lib/ai_unity.c` would cause duplicate definitions.
@@ -102,7 +102,7 @@ See the [Taiwan Renju Association guide](https://587.renju.org.tw/teach/teach018
 ### Search pipeline
 
 ```
-sortMoves() + quickEvaluate()   generate and order candidate moves
+genMoves() + selectTopMoves()   generate and order candidate moves
         │
         ▼
 vcfFindWin()                    VCF threat search, return a forced win immediately
@@ -121,9 +121,9 @@ evaluate()                      static evaluation, cached in the Zobrist table
 | Search | MiniMax + Alpha-Beta pruning with iterative deepening; depth 9 for White, 10 for Black, minus 2 during the first eight moves |
 | Threat search | `vcfFindWin()` continuous-four (VCF) search |
 | Transposition table | Zobrist hashing, 2^20 entries, always-replace |
-| Move ordering | `sortMoves()` + `quickEvaluate()` heuristic scoring |
+| Move ordering | `genMoves()` generates and scores candidates; `selectTopMoves()` picks the ones to search |
 | Pattern recognition | Precomputed 3^10 pattern table; `checkLine()` classifies 14 pattern types by lookup |
-| Incremental state | `windowIdx`, `stoneList` and `neighborCount` updated on every place and undo |
+| Incremental state | `fastBoard` stores each cell's patterns, threat class and score; a move updates only the cells that change |
 | Evaluation weights | Pattern counts and a threat table, trained on self-play results |
 | Foul detection | `checkUnValid()` detects double-three, double-four and overline |
 
@@ -153,7 +153,8 @@ metis-gomoku/
 │   │   ├── types.h            shared types and constants
 │   │   ├── zobrist.c/.h       Zobrist hashing and transposition table
 │   │   ├── pattern.c/.h       pattern table construction
-│   │   ├── boardstate.c/.h    incremental board state, place and undo
+│   │   ├── fastboard.c/.h     incremental board: patterns, threats, scores
+│   │   ├── boardstate.c/.h    place and undo in sync with the board
 │   │   ├── lines.c/.h         pattern classification, fouls
 │   │   ├── eval.c/.h          static evaluation
 │   │   ├── movegen.c/.h       candidate generation and ordering

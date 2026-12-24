@@ -4,7 +4,6 @@
 #include "boardstate.h"
 #include "lines.h"
 #include "movegen.h"
-#include "pattern.h"
 #include "zobrist.h"
 
 // VCF：連續衝四的強制勝搜索
@@ -29,51 +28,33 @@ static struct { unsigned long long key; unsigned int gen; } vcfFails[VCF_FAIL_SI
 static unsigned int vcfGen = 0;  // 每次根節點算殺加一，舊記錄即失效
 
 // 列出 player 落子即成五的空點，回傳總數（可能多於寫入 pts 的數量）
-static int listFivePoints(int board[BOARD_MAX][BOARD_MAX], int player,
-                          int minX, int maxX, int minY, int maxY,
-                          int pts[][2], int maxPts) {
-    int n = 0;
-    for (int y = minY; y <= maxY; y++) {
-        for (int x = minX; x <= maxX; x++) {
-            if (board[y][x] != 0 || !hasAdjacentPiece(board, x, y)) continue;
-            if (!winsAt(board, x, y, player)) continue;
-            if (n < maxPts) { pts[n][0] = x; pts[n][1] = y; }
-            n++;
-        }
+static int listFivePoints(int player, int pts[][2], int maxPts) {
+    uint8_t cells[FB_CELLS];
+    int n = fbListCells(&fastBoard, player - 1, FB_FIVE, FB_FIVE, cells);
+    for (int i = 0; i < n && i < maxPts; i++) {
+        pts[i][0] = cells[i] % BOARD_MAX;
+        pts[i][1] = cells[i] / BOARD_MAX;
     }
     return n;
 }
 
-// 落子後任一方向成四、成五或長連；都沒有就不可能是成四著法，不必跑 judgeMove
-static bool mayMakeFour(int x, int y, int player) {
-    for (int i = 0; i < 4; i++) {
-        switch (patternTable[windowIdx[player - 1][y][x][i]]) {
-            case 4: case 5: case 8: case 10: case 12: case 15: return true;
-        }
-    }
-    return false;
-}
-
 // 列舉 player 的成四著法（含直接成五），依威脅程度降冪排序
-static int listFourMoves(int board[BOARD_MAX][BOARD_MAX], int player, Move *moves,
-                         int minX, int maxX, int minY, int maxY) {
-    ensurePatternTable();
+static int listFourMoves(int board[BOARD_MAX][BOARD_MAX], int player, Move *moves) {
+    uint8_t cells[FB_CELLS];
+    int found = fbListCells(&fastBoard, player - 1, FB_FIVE, FB_FOUR, cells);
     int n = 0;
-    for (int y = minY; y <= maxY; y++) {
-        for (int x = minX; x <= maxX; x++) {
-            if (board[y][x] != 0 || !hasAdjacentPiece(board, x, y)) continue;
-            if (idxValid && !mayMakeFour(x, y, player)) continue;
-            int verdict = judgeMove(board, x, y, player);
-            if (verdict < 1) continue;   // 已有子，或黑棋禁手點不能當攻擊手段
-            if (verdict == 2) {          // 直接成五
-                moves[n++] = (Move){x, y, 1000000};
-                continue;
-            }
-            int line[16] = {0};
-            checkLine(board, x, y, player, line);
-            if (line[4] || line[10])      moves[n++] = (Move){x, y, 100000};  // 活四
-            else if (line[8] || line[12]) moves[n++] = (Move){x, y, 10000};   // 衝四
+    for (int i = 0; i < found; i++) {
+        int x = cells[i] % BOARD_MAX, y = cells[i] / BOARD_MAX;
+        int verdict = judgeMove(board, x, y, player);
+        if (verdict < 1) continue;   // 黑棋禁手點不能當攻擊手段
+        if (verdict == 2) {          // 直接成五
+            moves[n++] = (Move){x, y, 1000000};
+            continue;
         }
+        int line[16] = {0};
+        checkLine(board, x, y, player, line);
+        bool live = line[4] || line[10];
+        moves[n++] = (Move){x, y, live ? 100000 : 10000};   // 活四、衝四
     }
     qsort(moves, n, sizeof(Move), Big_Small);
     return n;
@@ -91,7 +72,7 @@ static int vcfSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int ply, uns
 
     int defender = 3 - attacker;
     Move moves[BOARD_MAX * BOARD_MAX];
-    int n = listFourMoves(board, attacker, moves, minX, maxX, minY, maxY);
+    int n = listFourMoves(board, attacker, moves);
 
     for (int i = 0; i < n; i++) {
         int x = moves[i].x, y = moves[i].y;
@@ -102,12 +83,12 @@ static int vcfSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int ply, uns
 
         placeStone(board, x, y, attacker);
         int pts[VCF_MAX_FIVE_PTS][2];
-        int atkN = listFivePoints(board, attacker, minX, maxX, minY, maxY, pts, VCF_MAX_FIVE_PTS);
+        int atkN = listFivePoints(attacker, pts, VCF_MAX_FIVE_PTS);
         if (atkN == 0) { removeStone(board, x, y); continue; }  // 沒造成成五威脅 -> 不具強制性
 
         // 守方當下已能成五：他搶先落子就贏了，攻方的衝四救不回來
         int defPts[VCF_MAX_FIVE_PTS][2];
-        if (listFivePoints(board, defender, minX, maxX, minY, maxY, defPts, VCF_MAX_FIVE_PTS) > 0) {
+        if (listFivePoints(defender, defPts, VCF_MAX_FIVE_PTS) > 0) {
             removeStone(board, x, y);
             continue;
         }
@@ -127,7 +108,7 @@ static int vcfSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int ply, uns
 
         placeStone(board, bx, by, defender);
         // 反四：守方的擋子同時做出自己的四，攻方必須回應，保守放棄此線
-        int counterFour = listFivePoints(board, defender, minX, maxX, minY, maxY, defPts, VCF_MAX_FIVE_PTS);
+        int counterFour = listFivePoints(defender, defPts, VCF_MAX_FIVE_PTS);
         int win = 0;
         if (counterFour == 0) {
             int nx, ny;

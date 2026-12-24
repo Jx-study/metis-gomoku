@@ -1,24 +1,21 @@
-"""windowIdx 增量索引的不變量測試。
+"""增量盤面 `fastBoard` 的不變量測試。
 
-`boardstate.c` 在 `placeStone` / `removeStone` 之後，`#ifdef WINDOW_IDX_CHECK`
-包住一段全盤 × 4 方向 × 兩視角的 `assert`：增量修正後的 `windowIdx` 必須等於
-當場對 `encodeWindow` 重算的結果。預設編譯不带這個巨集（保持搜索速度），
-所以本檔另外編譯一顆帶 `-DWINDOW_IDX_CHECK` 的 debug DLL 來跑。這個巨集的
-`#ifdef` 區段橫跨 `boardstate.c` 與 `lines.c` 兩個模組，要對整個編譯命令生效。
+`boardstate.c` 在 `rebuildBoardState`、`placeStone`、`removeStone` 之後，以
+`#ifdef BOARD_STATE_CHECK` 包住一段全盤 `assert`：每格的棋型碼、威脅類別、分數、
+禁手判定，以及全盤計數、勝負、候選清單，都必須等於直接讀盤面重算的結果。預設編譯不帶這個巨集
+（保持搜索速度），所以本檔另外編譯一顆帶 `-DBOARD_STATE_CHECK` 的 debug DLL。
 
 `assert()` 失敗會呼叫 `abort()` 直接砍掉呼叫它的行程——若直接在 pytest 的
 行程裡用 ctypes 呼叫，一旦踩雷整個測試套件就跟著死。所以每個場景都用
-`subprocess.run` 開一個獨立的 Python 行程載入 debug DLL 跑搜索，斷言失敗
+`subprocess.run` 開一個獨立的 Python 行程載入 debug DLL，斷言失敗
 只會讓子行程以非零/負值結束，父行程照樣把它當一般測試失敗回報。
 
-場景取材自 test_vcf.py 的 LADDER（會走進 vcfSearch 的 8 個賦值點）與
-test_ai_opening.py 的中局佈局（走 miniMax／findBestMove 的 2 個賦值點），
-兩者合起來才會踩過全部 12 處落子/撤銷入口。
+場景分兩類：
+- 真實搜索：取材自 test_vcf.py 的 LADDER 與 test_ai_opening.py 的中局佈局，
+  涵蓋算殺與主搜索的落子/撤銷入口。
+- 隨機落子與撤銷：搜索只會後進先出，其他順序的撤銷走另一條路徑，要單獨涵蓋。
 
-需要先能編譯共享庫（本檔的 fixture 會自動用 src/lib/*.c 排除 ai_unity.c 後編譯，
-不需要手動執行）：
-    cd src && gcc -I lib -shared -o ai.dll -fPIC -DWINDOW_IDX_CHECK lib/zobrist.c lib/pattern.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
-找不到 gcc 時整個模組會被 skip。
+debug DLL 由本檔的 fixture 自動編譯，找不到 gcc 時整個模組會被 skip。
 """
 import glob
 import os
@@ -48,7 +45,7 @@ GCC = shutil.which("gcc")
 
 pytestmark = pytest.mark.skipif(
     GCC is None,
-    reason="找不到 gcc，無法編譯帶 WINDOW_IDX_CHECK 的 debug DLL",
+    reason="找不到 gcc，無法編譯帶 BOARD_STATE_CHECK 的 debug DLL",
 )
 
 BLACK, WHITE = 1, 2
@@ -71,7 +68,7 @@ MIDGAME = [
 
 @pytest.fixture(scope="module")
 def debug_dll():
-    """編譯一顆帶 WINDOW_IDX_CHECK 的 debug DLL，回傳路徑。
+    """編譯一顆帶 BOARD_STATE_CHECK 的 debug DLL，回傳路徑。
 
     輸出檔名帶 PID，不覆寫舊路徑：子行程用 ctypes.CDLL 載入過的 DLL，
     Windows 有時不會在行程結束當下就釋放檔案 handle，若沿用同一個檔名，
@@ -80,9 +77,7 @@ def debug_dll():
     """
     os.makedirs(DEBUG_DIR, exist_ok=True)
     out_path = os.path.join(DEBUG_DIR, _lib_filename(f"debug_{os.getpid()}"))
-    # WINDOW_IDX_CHECK 的 #ifdef 區段橫跨 boardstate.c 與 lines.c 兩個模組，
-    # 巨集要對整個編譯命令生效，不能只傳單一來源檔。排除 ai_unity.c：
-    # 它自己 #include 了下面這些同名 .c，一起編會變成重複定義
+    # 排除 ai_unity.c：它自己 #include 了下面這些同名 .c，一起編會變成重複定義
     lib_paths = sorted(
         p for p in glob.glob(os.path.join(LIB_DIR, "*.c"))
         if os.path.basename(p) != "ai_unity.c"
@@ -91,7 +86,7 @@ def debug_dll():
     try:
         result = subprocess.run(
             [GCC, "-I", LIB_DIR, "-shared", "-o", out_path, "-fPIC",
-             "-DWINDOW_IDX_CHECK", *src_paths],
+             "-O2", "-DBOARD_STATE_CHECK", *src_paths],
             capture_output=True, text=True,
         )
     except OSError as e:
@@ -110,13 +105,13 @@ def debug_dll():
 
 
 # 子行程驅動程式：載入指定 DLL，把 offsets 佈到盤面，然後跑一次 aiRound
-# 或 vcfProbe。斷言若在 C 端炸開，這個 Python 行程會被 abort() 砍掉，
+# 或 vcfProbe；random 模式改為隨機落子與撤銷。斷言若在 C 端炸開，這個 Python 行程會被 abort() 砍掉，
 # 母行程只看到非零/負值的 returncode，不受影響。
 _DRIVER = textwrap.dedent(r"""
-    import ctypes, sys
+    import ctypes, random, sys
 
     dll_path = sys.argv[1]
-    mode = sys.argv[2]   # "aiRound" 或 "vcfProbe"
+    mode = sys.argv[2]   # "aiRound"、"vcfProbe" 或 "random"
 
     lib = ctypes.CDLL(dll_path)
     lib.getBoardMax.restype = ctypes.c_int
@@ -132,8 +127,10 @@ _DRIVER = textwrap.dedent(r"""
     lib.vcfProbe.restype = ctypes.c_int
     lib.vcfProbe.argtypes = [board_ptr, ctypes.c_int,
                              ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+    lib.setNodeLimit.argtypes = [ctypes.c_longlong]
     lib.initZobristTable()
     lib.initTranspositionTable()
+    lib.setNodeLimit(5000)   # 每步都整盤比對，不封頂要跑一分鐘以上
 
     m = bm // 2
     board = board_type()
@@ -154,6 +151,26 @@ _DRIVER = textwrap.dedent(r"""
         found = lib.vcfProbe(ctypes.byref(board), attacker,
                              ctypes.byref(wx), ctypes.byref(wy))
         print(f"OK found={found} move=({wx.value - m},{wy.value - m})")
+    elif mode == "random":
+        # 盤面由稀到滿再到稀；每步的比對由 debug DLL 內的 assert 負責
+        rng = random.Random(int(sys.argv[4]))
+        last, other = 0, 0
+        lib.rebuildBoardState(ctypes.byref(board))
+        stones = []
+        for target in (30, 5, 90, 40, bm * bm, 0):
+            while len(stones) != target:
+                grow = len(stones) < target
+                if rng.random() < 0.25 and 0 < len(stones) < bm * bm:
+                    grow = not grow
+                if grow:
+                    x, y = rng.choice([(i, j) for j in range(bm) for i in range(bm) if not board[j][i]])
+                    lib.placeStone(ctypes.byref(board), x, y, rng.choice((1, 2)))
+                    stones.append((x, y))
+                else:
+                    k = len(stones) - 1 if rng.random() < 0.6 else rng.randrange(len(stones))
+                    last, other = last + (k == len(stones) - 1), other + (k != len(stones) - 1)
+                    lib.removeStone(ctypes.byref(board), *stones.pop(k))
+        print(f"OK last={last} other={other}")
     else:
         sys.exit(f"unknown mode {mode}")
 """)
@@ -210,3 +227,16 @@ class TestInvariantHoldsOnRealSearches:
             f"stdout: {r.stdout}\nstderr: {r.stderr}"
         )
         assert "OK found=1" in r.stdout, f"場景應該找到連殺: {r.stdout}\n{r.stderr}"
+
+
+class TestInvariantHoldsOnRandomSequences:
+    @pytest.mark.parametrize("seed", range(4))
+    def test_random_place_and_remove_in_any_order(self, debug_dll, seed):
+        """撤銷最後一手走紀錄還原，撤銷其他手重查四條線，兩條路徑都要正確。"""
+        r = _run_driver(debug_dll, "random", [], seed)
+        assert r.returncode == 0, (
+            f"debug DLL 在隨機落子中途中止（returncode={r.returncode}, seed={seed}）\n"
+            f"stdout: {r.stdout}\nstderr: {r.stderr}"
+        )
+        last, other = (int(part.split("=")[1]) for part in r.stdout.split()[1:])
+        assert last > 50 and other > 50, f"兩種撤銷順序沒有都涵蓋到: {r.stdout}"
