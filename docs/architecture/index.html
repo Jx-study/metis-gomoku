@@ -419,7 +419,13 @@
 
 <section id="eval">
   <h2>局面評估</h2>
-  <p>搜索到達深度上限時，用 <code>evaluate</code> 估計局面好壞。計算方式是自己的棋型分數減去對手的棋型分數，再加上對手有四或三時的額外扣分。</p>
+  <p>搜索到達深度上限時，用 <code>evaluate</code> 估計局面好壞。分數由兩部分相加：</p>
+  <ul>
+    <li><strong>棋型計數</strong>：雙方每種棋型的數量乘上權重。</li>
+    <li><strong>威脅表</strong>：<code>threatFlags</code> 檢查每個空格，看雙方下在那裡能形成哪一類威脅，再用雙方的結果查表得到分數。</li>
+  </ul>
+  <p>威脅分成五類，每個空格只取最高的一類：成五、活四、四與三合計至少兩個（含四四、四三）、單獨一個四、雙三。</p>
+  <p>兩部分的權重都依輪到誰下分成兩組。同樣的棋型，輪到自己下與輪到對手下的價值不同。</p>
   <div class="scroll"><table>
     <thead><tr><th>函式</th><th>評分對象</th><th>使用時機</th></tr></thead>
     <tbody>
@@ -428,12 +434,12 @@
       <tr><td><code>checkWin</code></td><td>整個盤面是否已有人獲勝</td><td>每個搜索節點、每次實際落子後</td></tr>
     </tbody>
   </table></div>
-  <p><code>evaluate</code> 的權重放在 <code>evalParams</code>，由 Texel tuning 調整。黑白各一組，差別在防守係數。<code>quickEvaluate</code> 的權重是另外一組，寫在函式內。</p>
-  <p>這兩個函式合併攻防分數的方式正好相反（一個相減、一個相加），這是刻意設計的。<code>evaluate</code> 判斷局面對誰有利，所以相減；<code>quickEvaluate</code> 判斷一個點值不值得下，進攻或防守有價值都要排在前面，所以相加。</p>
+  <p><code>evaluate</code> 的權重放在 <code>eval_weights.h</code>，以自對弈的勝負訓練，由 <code>make_weights.py</code> 產生，不要手改。<code>quickEvaluate</code> 的權重是另外一組，寫在函式內。</p>
+  <p>這兩個函式的用途不同，權重不能共用。<code>evaluate</code> 判斷局面對誰有利，自己的威脅加分、對手的威脅扣分；<code>quickEvaluate</code> 判斷一個點值不值得下，進攻或防守有價值都要排在前面，所以相加。</p>
   <dl class="facts">
-    <div class="must"><dt>必須成立</dt><dd><code>checkNow</code> 會對盤上每顆棋子各統計一次棋型，<code>evaluate</code> 再除以該棋型對應的 <code>PATTERN_LEN</code>（子數）來還原實際條數。權重是依此算法調整的，改變計數方式時必須一併重新調參。</dd></div>
-    <div><dt>檔案</dt><dd><a data-src="src/lib/eval.c"></a>；調參工具在 <code>src/_bench/texel/</code></dd></div>
-    <div><dt>測試</dt><dd><code>test_quick_evaluate.py</code>；改動權重後用 <a href="#verify">_bench</a> 的 <code>strength</code> 比較棋力</dd></div>
+    <div class="must"><dt>必須成立</dt><dd><ul><li><code>evaluate</code> 只能在增量表有效時呼叫，也就是搜索期間。</li><li>輪到誰下由雙方子數推導，所以黑白子數必須相等，或黑棋多一顆。</li><li><code>threatFlags</code> 不排除黑棋的禁手點，<code>checkNow</code> 對每顆棋子各統計一次棋型。權重依這些定義訓練，改變定義時必須重新訓練。</li><li>分數的絕對值必須低於 <code>DECIDED_SCORE</code>，否則搜索會當成已分勝負。</li></ul></dd></div>
+    <div><dt>檔案</dt><dd><a data-src="src/lib/eval.c"></a>；權重在 <code>eval_weights.h</code>，訓練工具在 <code>src/_bench/texel/</code></dd></div>
+    <div><dt>測試</dt><dd><code>test_evaluate.py</code>、<code>test_quick_evaluate.py</code>；改動權重後用 <a href="#verify">_bench</a> 的 <code>strength</code> 比較棋力</dd></div>
   </dl>
 </section>
 
@@ -567,7 +573,7 @@ npm run dev</code></pre>
       <tr><td>規則說明文字</td><td><code>gomoku_ui.py</code>、<code>rules_text.ts</code></td><td>兩份內容須保持一致；若有新增字元，須重跑 <code>subset_font.py</code></td></tr>
       <tr><td>禁手與勝負</td><td><code>lines.c</code></td><td>在 <code>test_forbidden_rules.py</code> 補盤面</td></tr>
       <tr><td>棋型分類</td><td><code>pattern.c</code></td><td>檢查 <code>eval.c</code> 與 <code>movegen.c</code> 使用的棋型碼，跑 <code>strength</code></td></tr>
-      <tr><td>評估權重</td><td><code>eval.c</code></td><td>跑 <code>strength</code>；改 <code>quickEvaluate</code> 時重新確認 <code>FORCING_SCORE</code></td></tr>
+      <tr><td>評估權重</td><td><code>eval_weights.h</code>、<code>eval.c</code></td><td>跑 <code>strength</code>；改 <code>quickEvaluate</code> 時重新確認 <code>FORCING_SCORE</code></td></tr>
       <tr><td>搜索加速，不改變走法</td><td><code>search.c</code> 等</td><td>跑 <code>moves</code>，走法必須完全相同</td></tr>
       <tr><td>搜索深度、候選數量</td><td><code>types.h</code>、<code>search.c</code></td><td>跑 <code>strength</code>，並確認每手耗時</td></tr>
       <tr><td>棋盤大小</td><td><code>types.h</code> 的 <code>BOARD_MAX</code></td><td>重新編譯；共用情境以 15 路撰寫，需另外調整</td></tr>

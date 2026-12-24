@@ -50,6 +50,7 @@ src/_bench/lib/ai_profiled_core.generated.c
 src/_bench/_count_*_tmp/
 src/_bench/**/games*.txt
 src/_bench/**/*.npz
+src/_bench/**/*.npy
 src/_bench/**/*.dllhash
 src/_bench/texel/_tmp/
 

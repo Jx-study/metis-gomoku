@@ -82,7 +82,7 @@ def bench_dll(dll_path, label):
         bestx = ctypes.c_int()
         besty = ctypes.c_int()
         round_counter = len(moves) + 1
-        ai_player = 2  # 下一手輪到白棋（AI）
+        ai_player = positions.side_to_move(moves)
 
         t0 = time.perf_counter()
         lib.aiRound(ctypes.byref(c_board), ai_player, round_counter,
@@ -110,7 +110,7 @@ def bench_repeated_position(dll_path, label, repeats=3):
         bestx = ctypes.c_int()
         besty = ctypes.c_int()
         t0 = time.perf_counter()
-        lib.aiRound(ctypes.byref(c_board), 2, len(moves) + 1,
+        lib.aiRound(ctypes.byref(c_board), positions.side_to_move(moves), len(moves) + 1,
                     ctypes.byref(bestx), ctypes.byref(besty))
         t1 = time.perf_counter()
         print(f"  call {r+1}: {t1 - t0:.3f}s")
@@ -163,7 +163,7 @@ def profile_hotspots(dll_path="./ai_profiled.dll"):
         besty = ctypes.c_int()
 
         t0 = time.perf_counter()
-        lib.aiRound(ctypes.byref(c_board), 2, len(moves) + 1,
+        lib.aiRound(ctypes.byref(c_board), positions.side_to_move(moves), len(moves) + 1,
                     ctypes.byref(bestx), ctypes.byref(besty))
         wall = time.perf_counter() - t0
 

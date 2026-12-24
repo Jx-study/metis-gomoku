@@ -1,17 +1,24 @@
-"""棋譜 -> 訓練局面的棋型計數（由 C 端 checkNow 抽取，不在 Python 重寫棋型分類）。
+"""棋譜 -> 訓練局面的特徵：雙方棋型計數與威脅旗標。
 
-用法: python features.py <dll> <games.txt> <out.npz>
+用法: python features.py <dll> <games.txt> <out.npz> [--jobs 10]
 
-只取「黑方待下」的局面：搜索的最終迭代裡，黑 ai 的葉節點（8 或 6 層）與白 ai 的葉節點
-（7 或 5 層）都落在黑方待下，所以 evaluate 在實戰中幾乎只看到這種局面。
-每個局面存雙方 16 種棋型計數，以及 C 端 evaluate 在兩個視角的分數（對拍用）。
+特徵一律由 C 端的 checkNow 與 threatFlags 抽取，不在 Python 重寫定義。
+每局以局號為亂數種子抽最多 PER_GAME 個局面，和局與太短的對局不用。
 """
+import argparse
 import ctypes
-import sys
+import multiprocessing as mp
+import os
+import random
 
 import numpy as np
 
 import engine
+
+PER_GAME = 8
+MIN_PLY = 5
+
+_lib = None
 
 
 def parse(path):
@@ -25,36 +32,53 @@ def parse(path):
     return games
 
 
-def main():
-    dll, src, out = sys.argv[1:4]
-    lib = engine.load(dll, 'feat')
+def _init(dll):
+    global _lib
+    _lib = engine.load(dll, f"feat{os.getpid()}")
+    _lib.ensurePatternTable()
+    ctypes.c_bool.in_dll(_lib, 'idxValid').value = True  # 每個局面都先重建增量表
+
+
+def extract(moves):
+    """回傳 (棋型計數 32 個, 黑棋旗標, 白棋旗標)。"""
     n = engine.selfplay.BOARD_MAX
-    games = parse(src)
-    gid, ply, left, c1s, c2s, ev1s, ev2s, res = [], [], [], [], [], [], [], []
-    b = [ctypes.c_int() for _ in range(4)]
-    for g, (moves, nopen, result) in enumerate(games):
-        board = [[0] * n for _ in range(n)]
-        # 終局那一手之前的局面都不是終局；i = 盤上子數
-        for i, (x, y, p) in enumerate(moves):
-            if i >= nopen and i % 2 == 0:
-                cb = engine.to_cboard(board)
-                lib.getBounds(cb, *[ctypes.byref(v) for v in b])
-                bounds = [v.value for v in b]
-                c1 = (ctypes.c_int * 16)()
-                c2 = (ctypes.c_int * 16)()
-                lib.checkNow(cb, *bounds, 1, c1)
-                lib.checkNow(cb, *bounds, 2, c2)
-                gid.append(g); ply.append(i); left.append(len(moves) - i)
-                c1s.append(list(c1)); c2s.append(list(c2))
-                ev1s.append(lib.evaluate(cb, *bounds, 1))
-                ev2s.append(lib.evaluate(cb, *bounds, 2))
-                res.append(result)
-            board[y][x] = p
-    np.savez_compressed(out, gid=np.array(gid), ply=np.array(ply), left=np.array(left),
-                        c1=np.array(c1s, dtype=np.int64), c2=np.array(c2s, dtype=np.int64),
-                        ev1=np.array(ev1s, dtype=np.int64), ev2=np.array(ev2s, dtype=np.int64),
-                        result=np.array(res))
-    print(f"{len(games)} games -> {len(gid)} positions -> {out}")
+    cb = engine.selfplay.CBoard()
+    for x, y, p in moves:
+        cb[y][x] = p
+    _lib.rebuildWindowIndex(cb)
+    _lib.rebuildNeighborCount(cb)
+    _lib.rebuildStoneList(cb)
+    counts = []
+    for color in (1, 2):
+        now = (ctypes.c_int * 16)()
+        _lib.checkNow(cb, 0, n - 1, 0, n - 1, color, now)
+        counts += now
+    return counts, _lib.threatFlags(cb, 0), _lib.threatFlags(cb, 1)
+
+
+def _task(args):
+    g, (moves, _, result) = args
+    if result == 0 or len(moves) < MIN_PLY + 4:
+        return []
+    plies = random.Random(g).sample(range(MIN_PLY, len(moves) - 1), min(PER_GAME, len(moves) - MIN_PLY - 2))
+    # 行棋方由手數推導：偶數手後輪到黑棋
+    return [(g, 1 if k % 2 == 0 else 2, result, *extract(moves[:k])) for k in plies]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('dll')
+    ap.add_argument('games')
+    ap.add_argument('out')
+    ap.add_argument('--jobs', type=int, default=10)
+    a = ap.parse_args()
+    games = parse(a.games)
+    with mp.Pool(a.jobs, _init, (os.path.abspath(a.dll),)) as pool:
+        rows = [r for rs in pool.imap(_task, enumerate(games), chunksize=64) for r in rs]
+    game, side, result, counts, black, white = zip(*rows)
+    np.savez_compressed(a.out, game=np.array(game), side=np.array(side), result=np.array(result),
+                        counts=np.array(counts, dtype=np.int16), black=np.array(black), white=np.array(white))
+    print(f"{len(games)} games -> {len(rows)} positions -> {a.out}")
 
 
 if __name__ == '__main__':

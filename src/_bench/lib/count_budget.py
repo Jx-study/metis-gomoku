@@ -127,7 +127,7 @@ int main(void) {
         for (int i = 0; i < %(ncalls)d; i++) g_calls[i] = 0;
         for (int i = 0; i < %(nsites)d; i++) g_sites[i] = 0;
         int bx = -1, by = -1;
-        aiRound(board, 2, LEN[b] + 1, &bx, &by);   /* 下一手輪白棋，與 ab_fresh.py 一致 */
+        aiRound(board, LEN[b] %% 2 == 0 ? 1 : 2, LEN[b] + 1, &bx, &by);   /* 與 positions.side_to_move 一致 */
         printf("%%d %(fmt)s", b, %(args)s);
         for (int i = 0; i < %(ncalls)d; i++) printf(" %%lld", g_calls[i]);
         for (int i = 0; i < %(nsites)d; i++) printf(" %%lld", g_sites[i]);
