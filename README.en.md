@@ -124,7 +124,7 @@ evaluate()                      static evaluation, cached in the Zobrist table
 | Move ordering | `sortMoves()` + `quickEvaluate()` heuristic scoring |
 | Pattern recognition | Precomputed 3^10 pattern table; `checkLine()` classifies 14 pattern types by lookup |
 | Incremental state | `windowIdx`, `stoneList` and `neighborCount` updated on every place and undo |
-| Evaluation weights | Tuned with Texel self-play |
+| Evaluation weights | Pattern counts and a threat table, trained on self-play results |
 | Foul detection | `checkUnValid()` detects double-three, double-four and overline |
 
 ## Development

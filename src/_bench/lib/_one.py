@@ -21,5 +21,6 @@ c=CB()
 for i in range(BM):
     for j in range(BM): c[i][j]=bd[i][j]
 bx=ctypes.c_int(); by=ctypes.c_int()
-t=time.perf_counter(); l.aiRound(ctypes.byref(c),2,len(mv)+1,ctypes.byref(bx),ctypes.byref(by)); el=time.perf_counter()-t
+ai=1 if len(mv)%2==0 else 2   # evaluate 由子數推導行棋方，傳錯會用到另一方的權重
+t=time.perf_counter(); l.aiRound(ctypes.byref(c),ai,len(mv)+1,ctypes.byref(bx),ctypes.byref(by)); el=time.perf_counter()-t
 print(json.dumps({"t":el,"m":[bx.value,by.value]}))

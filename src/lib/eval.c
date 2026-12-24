@@ -1,45 +1,8 @@
+#include "boardstate.h"
+#include "pattern.h"
 #include "eval.h"
+#include "eval_weights.h"
 #include "lines.h"
-#include <string.h>
-
-// 評估參數：依 ai 顏色分兩組，每組 EVAL_PARAMS_PER_COLOR 個 int
-// [0,15) 攻擊權重、[15,30) 防守權重（依棋型 index 2..14，index 0/1/15 不使用但保留位置對齊）
-// [30,35) 五個條件防守加成，[35] 防守係數（/100），[36] 劣勢加罰係數（/100）
-// 預設值來自 Texel tuning（tied 結構，attack/defence 共用、黑白共用，僅防守係數分色）
-#define EVAL_PARAMS_PER_COLOR 37
-#define EVAL_W_ATK 0
-#define EVAL_W_DEF 15
-#define EVAL_BONUS 30
-#define EVAL_DEF_NUM 35
-// 劣勢加罰係數：效果已被放大後的 EVAL_DEF_NUM 吸收，故保留欄位但值為 0
-#define EVAL_EXTRA_NUM 36
-static int evalParams[2][EVAL_PARAMS_PER_COLOR] = {
-    {0, 0, 808, 5624, 29212, 9999999, 0, 1603, 10637, 4000, 15000, 4564, 13281, 4639, 1761,
-     0, 0, 808, 5624, 29212, 9999999, 0, 1603, 10637, 4000, 15000, 4564, 13281, 4639, 1761,
-     102517, 1193, 1482, 1014, 13273, 60, 0},
-    {0, 0, 808, 5624, 29212, 9999999, 0, 1603, 10637, 4000, 15000, 4564, 13281, 4639, 1761,
-     0, 0, 808, 5624, 29212, 9999999, 0, 1603, 10637, 4000, 15000, 4564, 13281, 4639, 1761,
-     102517, 1193, 1482, 1014, 13273, 152, 0},
-};
-
-// 棋型計數的除數：同一條棋型被其中每顆子各算一次，除以子數還原成條數
-static const int PATTERN_LEN[16] = {1, 1, 2, 3, 4, 5, 2, 3, 4, 3, 4, 3, 4, 3, 3, 1};
-
-// 調參實驗用：一次寫入/讀出兩組共 2 * EVAL_PARAMS_PER_COLOR 個參數
-// n 需與陣列總長度相符，否則不動作並回傳 0，避免呼叫端緩衝區算錯而溢位讀寫
-int setEvalParams(const int *p, int n) {
-    if (n != 2 * EVAL_PARAMS_PER_COLOR) return 0;
-    memcpy(evalParams, p, sizeof(evalParams));
-    return 1;
-}
-
-int getEvalParams(int *p, int n) {
-    if (n != 2 * EVAL_PARAMS_PER_COLOR) return 0;
-    memcpy(p, evalParams, sizeof(evalParams));
-    return 1;
-}
-
-int getEvalParamsPerColor(void) { return EVAL_PARAMS_PER_COLOR; }
 
 // 快速評估函數
 int quickEvaluate(int board[BOARD_MAX][BOARD_MAX], int x, int y, int minX, int maxX, int minY, int maxY,int player) {
@@ -96,72 +59,72 @@ int quickEvaluate(int board[BOARD_MAX][BOARD_MAX], int x, int y, int minX, int m
 
     // 計算（整數運算：避免浮點轉換的精度損耗）
     // 排序用 attack + defence：攻或防有價值的點都該排前面
-    // 與 evaluate 的 attack - defence 不同，是刻意的
+    // 與 evaluate 判斷局面優劣不同，是刻意的
     total_score += attack + defence * 4 / 5;
     // 增加防守
     if(attack <= defence) total_score += defence / 10;
     return total_score;
 }
 
-// 評估函數
+// 單一空格的威脅類別，每格只取最高的一種；數值即旗標位元
+#define THREAT_FIVE        1   // 成五，白棋長連也算
+#define THREAT_LIVE_FOUR   2   // 活四
+#define THREAT_DOUBLE_FOUR 4   // 有四，且四與三合計至少兩個
+#define THREAT_FOUR        8   // 只有一個四
+#define THREAT_DOUBLE_THREE 16 // 沒有四，有兩個以上的三
+
+// [視角][四個方向的棋型碼，各佔 4 位元] 對應的威脅類別
+static unsigned char threatClass[2][1 << 16];
+
+static void ensureThreatClass(void) {
+    static bool threatClassReady = false;
+    if (threatClassReady) return;
+    for (int p = 0; p < 2; p++) {
+        for (int key = 0; key < (1 << 16); key++) {
+            int line[16] = {0};
+            for (int d = 0; d < 4; d++) line[(key >> (4 * d)) & 15]++;
+            int fours = line[8] + line[10] + line[12];
+            int threes = line[3] + line[9] + line[11] + line[13];
+            int cls = 0;
+            if (line[5] > 0 || (p == 1 && line[15] > 0)) cls = THREAT_FIVE;
+            else if (line[4] > 0) cls = THREAT_LIVE_FOUR;
+            else if (fours > 0) cls = (fours + threes >= 2) ? THREAT_DOUBLE_FOUR : THREAT_FOUR;
+            else if (threes >= 2) cls = THREAT_DOUBLE_THREE;
+            threatClass[p][key] = (unsigned char)cls;
+        }
+    }
+    threatClassReady = true;
+}
+
+// 視角 p 在所有空格上的威脅類別聯集
+// 不排除黑棋禁手點：權重依此定義訓練，改定義必須重新訓練
+int threatFlags(int board[BOARD_MAX][BOARD_MAX], int p) {
+    ensureThreatClass();
+    int flags = 0;
+    for (int y = 0; y < BOARD_MAX; y++) {
+        for (int x = 0; x < BOARD_MAX; x++) {
+            if (board[y][x] != 0 || neighborCount[y][x] == 0) continue;
+            int key = 0;
+            for (int d = 0; d < 4; d++) key |= patternTable[windowIdx[p][y][x][d]] << (4 * d);
+            flags |= threatClass[p][key];
+        }
+    }
+    return flags;
+}
+
+// 靜態評估：雙方棋型計數加威脅表，回傳 player 視角的分數
+// 只能在增量表有效時呼叫；行棋方由子數推導，黑白子數須相等或黑多一顆
 int evaluate(int board[BOARD_MAX][BOARD_MAX], int minX, int maxX, int minY, int maxY,int player) {
-    const int *ep = evalParams[player - 1];
-    // 初始化總分(避免劣勢時全部都是負分無法計算)、自己與對手的分數
-    int total_score = 12000, attack = 0, defence = 0;
-    // [0:0, 1:0, 2:活二，3:活三，4:活四，5:五連，6:眠二，7:純衝四眠三，8:衝四，
-    //  9:跳活三，10:跳活四，11:偏活跳三，12:跳四，13:偏活三，14:純衝四跳三，15:長連]
-    int my_now[16] = {0}, op_now[16] = {0}; // 目前自己和对手的连线数
+    int side = (stoneCount[0] == stoneCount[1]) ? 0 : 1;
+    int now[2][16] = {{0}};
+    checkNow(board, minX, maxX, minY, maxY, 1, now[0]);
+    checkNow(board, minX, maxX, minY, maxY, 2, now[1]);
 
-    // 更新
-    checkNow(board, minX, maxX, minY,  maxY, player, my_now);
-    checkNow(board, minX, maxX, minY,  maxY, 3 - player, op_now);
-
-    // 長連（15）不計分，迴圈只到 14
-    for (int k = 2; k <= 14; k++) {
-        attack  += ep[EVAL_W_ATK + k] * (my_now[k] / PATTERN_LEN[k]);
-        defence += ep[EVAL_W_DEF + k] * (op_now[k] / PATTERN_LEN[k]);
+    int score = threatWeight[side][threatFlags(board, 0)][threatFlags(board, 1)];
+    for (int p = 0; p < 2; p++) {
+        for (int k = 2; k < 16; k++) score += countWeight[side][p][k] * now[p][k];
     }
-
-    // 若對手已經有活四(有可能是未來)，可是我沒有活四/衝四(非常危險-->幾乎沒救了)
-    if (op_now[4] > 0 && (my_now[4] == 0 && my_now[8] == 0)) {
-        if (my_now[5] == 0)
-            defence += ep[EVAL_BONUS + 0];
-    }
-    // 若對手已經有衝四(有可能是未來)，可是我沒有活四/衝四(危險)
-    else if ((op_now[8] > 0) && (my_now[4] == 0 && my_now[8] == 0)) {
-        if (my_now[5] == 0)
-            defence += ep[EVAL_BONUS + 1];
-    }// 若對手已經有活三/偏活三/偏活跳三(能成活四)，可是我沒有活三或以上的(危險)
-    else if ((op_now[3] > 0 || op_now[9] > 0 || op_now[13] > 0 || op_now[11] > 0) &&
-             (my_now[3] == 0 && my_now[9] == 0 && my_now[13] == 0 && my_now[11] == 0)) {
-        if (my_now[4] == 0 && my_now[8] == 0){
-            if(my_now[5] == 0)
-                defence += ep[EVAL_BONUS + 2];
-        }
-    }// 若對手已經有純衝四眠三/跳三(只鎖死方向，延伸方向已定型)，可是我沒有同級以上的
-    else if ((op_now[7] > 0 || op_now[14] > 0) &&
-             (my_now[7] == 0 && my_now[14] == 0 &&
-              my_now[3] == 0 && my_now[9] == 0 && my_now[13] == 0 && my_now[11] == 0)) {
-        if (my_now[4] == 0 && my_now[8] == 0){
-            if(my_now[5] == 0)
-                defence += ep[EVAL_BONUS + 3];
-        }
-    }
-    if((op_now[3]>0 || op_now[9]>0 || op_now[13]>0 || op_now[11]>0) &&
-       (op_now[4]>0 || op_now[8]>0 || op_now[10]>0)){
-        defence += ep[EVAL_BONUS + 4];
-    }
-
-    // 計算（整數運算：避免浮點轉換的精度損耗）
-    // 防守係數依執黑執白不同，ai 在一局內固定，單次搜索中為常數
-    // 乘法先轉 long long：調參後的權重放大時 defence * 係數可能超出 int
-    total_score += attack - (int)((long long)defence * ep[EVAL_DEF_NUM] / 100);
-    // 強化防守策略，根據當前的局勢
-    // 當對手有優勢時，提高防守的影響力
-    if (defence > attack) {
-        total_score -= (int)((long long)defence * ep[EVAL_EXTRA_NUM] / 100);
-    }
-    return total_score;
+    return side == player - 1 ? score : -score;
 }
 
 // 檢查是否有人勝利

@@ -122,7 +122,7 @@ evaluate()                      靜態評估，結果存入 Zobrist 置換表
 | 走法排序 | `sortMoves()` + `quickEvaluate()` 啟發式評分 |
 | 棋型識別 | 預建 3^10 棋型查表，`checkLine()` 查表分類成 14 種棋型 |
 | 增量狀態 | `windowIdx`、`stoneList`、`neighborCount` 隨落子與撤銷增量維護 |
-| 評估權重 | Texel 自我對弈調校 |
+| 評估權重 | 棋型計數與威脅表，以自我對弈勝負訓練 |
 | 禁手判定 | `checkUnValid()` 偵測三三、四四、長連 |
 
 ## 開發
