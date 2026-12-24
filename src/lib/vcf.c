@@ -5,6 +5,7 @@
 #include "lines.h"
 #include "movegen.h"
 #include "pattern.h"
+#include "zobrist.h"
 
 // VCF：連續衝四的強制勝搜索
 // 守方應手唯一（擋成五點），樹極窄，故能搜得比主搜索 7 層深很多。
@@ -15,11 +16,17 @@
 // 與 judgeMove 共用同一套判定，避免規則漂移
 
 #define VCF_MAX_PLY 16        // 攻方著手數上限（= 最多算 8 連沖）
-#define VCF_MAX_NODES 200000  // 節點預算：算殺樹窄是常態不是保證，仍需防爆炸
+#define VCF_MAX_NODES 10000   // 節點預算：算殺樹窄是常態不是保證，仍需防爆炸
 #define VCF_MAX_FIVE_PTS 8
 
 static long long vcfNodes = 0;
 static long long vcfLimit = VCF_MAX_NODES;  // 葉節點入口會暫時調低
+
+// 根節點算殺已證明無解的盤面，衝四換順序走到同一盤面時不重算
+// key 只含算殺途中新增的棋子，key 相同則層數相同
+#define VCF_FAIL_SIZE (1 << 15)
+static struct { unsigned long long key; unsigned int gen; } vcfFails[VCF_FAIL_SIZE];
+static unsigned int vcfGen = 0;  // 每次根節點算殺加一，舊記錄即失效
 
 // 列出 player 落子即成五的空點，回傳總數（可能多於寫入 pts 的數量）
 static int listFivePoints(int board[BOARD_MAX][BOARD_MAX], int player,
@@ -73,9 +80,13 @@ static int listFourMoves(int board[BOARD_MAX][BOARD_MAX], int player, Move *move
 }
 
 // attacker 是否有連續衝四強制勝；是則回傳 1 並寫入首手 *wx,*wy
-static int vcfSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int ply,
+static int vcfSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int ply, unsigned long long key,
                      int minX, int maxX, int minY, int maxY, int *wx, int *wy) {
     if (ply > VCF_MAX_PLY) return 0;
+    // key 為 0 是起始盤面或未建 Zobrist 表
+    bool useFails = key != 0 && vcfLimit == VCF_MAX_NODES;
+    int slot = (int)(key & (VCF_FAIL_SIZE - 1));
+    if (useFails && vcfFails[slot].gen == vcfGen && vcfFails[slot].key == key) return 0;
     if (++vcfNodes > vcfLimit) return 0;
 
     int defender = 3 - attacker;
@@ -120,7 +131,8 @@ static int vcfSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int ply,
         int win = 0;
         if (counterFour == 0) {
             int nx, ny;
-            win = vcfSearch(board, attacker, ply + 2, minX, maxX, minY, maxY, &nx, &ny);
+            win = vcfSearch(board, attacker, ply + 2,
+                            key ^ zobristTable[y][x][attacker - 1] ^ zobristTable[by][bx][defender - 1], minX, maxX, minY, maxY, &nx, &ny);
         }
         removeStone(board, bx, by);
         removeStone(board, x, y);
@@ -129,6 +141,11 @@ static int vcfSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int ply,
         // 葉節點的節點數計入搜索上限，超出預算後不可再展開
         if (vcfLimit < VCF_MAX_NODES && vcfNodes > vcfLimit) return 0;
     }
+    // 預算用完時沒有搜完，不算證明無解
+    if (useFails && vcfNodes <= vcfLimit) {
+        vcfFails[slot].key = key;
+        vcfFails[slot].gen = vcfGen;
+    }
     return 0;
 }
 
@@ -136,7 +153,8 @@ static int vcfSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int ply,
 int vcfFindWin(int board[BOARD_MAX][BOARD_MAX], int attacker,
                int minX, int maxX, int minY, int maxY, int *wx, int *wy) {
     vcfNodes = 0;
-    return vcfSearch(board, attacker, 1, minX, maxX, minY, maxY, wx, wy);
+    vcfGen++;
+    return vcfSearch(board, attacker, 1, 0, minX, maxX, minY, maxY, wx, wy);
 }
 
 // 葉節點入口：換上自己的計數與預算，結束後還原根節點的計數
@@ -145,7 +163,7 @@ int vcfLeafWin(int board[BOARD_MAX][BOARD_MAX], int attacker, int budget,
     long long rootNodes = vcfNodes;
     vcfNodes = 0;
     vcfLimit = budget;
-    int found = vcfSearch(board, attacker, 1, minX, maxX, minY, maxY, wx, wy);
+    int found = vcfSearch(board, attacker, 1, 0, minX, maxX, minY, maxY, wx, wy);
     *used = (int)vcfNodes;
     vcfNodes = rootNodes;
     vcfLimit = VCF_MAX_NODES;
