@@ -36,6 +36,7 @@ class const:
     LEN = (NUM - 1) * GRID    # 棋盤的總長度
     MIDPOINT_X = BOARD_MAX // 2
     MIDPOINT_Y = BOARD_MAX // 2
+    AI_NODE_LIMIT = 700_000   # AI 每手的搜索節點上限，限制最長等待時間；0 表示不限
 
     # --- 以下版面尺寸由棋盤大小推導，改 BOARD_MAX 時自動貼合 ---
     BOARD_END = MARGIN + LEN          # 棋盤右／下緣座標
@@ -69,6 +70,8 @@ ai_lib.checkWin.argtypes = [
     ctypes.c_int,  # maxY
     ctypes.c_int   # currentPlayer
 ]
+ai_lib.setNodeLimit.restype = None
+ai_lib.setNodeLimit.argtypes = [ctypes.c_longlong]
 # 注意：Zobrist key 由 C 端 findBestMove 每次搜索前以實際盤面重算（絕對值），
 # Python 端不需要、也不應該再逐手同步（原本的同步呼叫已移除）。
 
@@ -82,6 +85,10 @@ class Engine:
     AI 執行緒在跑時，主執行緒不能呼叫這裡的任何方法：C 端的增量索引與
     置換表是全域變數，搜索中被讀寫會破壞搜索結果。
     """
+
+    # 上限是程序層級的設定，reset 重建置換表也不會清掉
+    def __init__(self):
+        ai_lib.setNodeLimit(const.AI_NODE_LIMIT)
 
     def reset(self):
         ai_lib.initZobristTable()
