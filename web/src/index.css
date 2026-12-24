@@ -269,10 +269,11 @@ button {
     0 14px 24px rgb(var(--shadow) / 0.32);
 }
 
+/* 高度由寬度推得；WebKit 的 height: 100% 不會扣掉外框留白 */
 .surface {
   position: relative;
   width: 100%;
-  height: 100%;
+  aspect-ratio: 1;
   container-type: inline-size;
 }
 
