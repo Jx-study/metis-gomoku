@@ -31,7 +31,8 @@ def engine_source():
 
 
 def assert_compiles(path):
-    check = subprocess.run(["gcc", "-fsyntax-only", "-I", LIB_DIR, str(path)],
+    # C23 才把 bool 當關鍵字，固定 C17 才抓得到漏掉的 stdbool.h
+    check = subprocess.run(["gcc", "-std=gnu17", "-fsyntax-only", "-I", LIB_DIR, str(path)],
                            capture_output=True, text=True)
     assert check.returncode == 0, check.stderr
 
