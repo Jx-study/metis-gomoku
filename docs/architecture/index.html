@@ -370,29 +370,34 @@
     <li><strong>Killer moves</strong>：記住同一層最近造成剪枝的兩手，在其他一般候選之前先搜。只影響搜索順序。</li>
     <li><strong>Aspiration window</strong>：根節點先以深度少 2 那一層的分數為中心，在窄範圍內搜索；分數落在範圍外時，放寬該側再搜。</li>
     <li><strong>Reverse futility</strong>：剩一層時，靜態評估加上一手的預估增益已足以剪枝，就不展開候選。</li>
+    <li><strong>葉節點算殺</strong>：剩零層或一層時，檢查輪到下的一方有沒有連續衝四的必勝走法，有就直接回傳必勝分數。剩一層時先做 Reverse futility，沒有剪枝才算殺。詳見<a href="#vcf">算殺</a>。</li>
     <li><strong>深度</strong>：由 <code>MAX_DEPTH</code> 決定，AI 執黑時加 1，前八手減 2。</li>
-    <li><strong>節點上限</strong>：<code>setNodeLimit</code> 限制每手的搜索節點數，0 代表不限制。兩個介面版本啟動時都設為 <code>AI_NODE_LIMIT</code>，用來限制最長等待時間。</li>
+    <li><strong>節點上限</strong>：<code>setNodeLimit</code> 限制每手的搜索節點數，0 代表不限制。葉節點算殺的節點計入上限，根節點算殺不計入。兩個介面版本啟動時都設為 <code>AI_NODE_LIMIT</code>，用來限制最長等待時間。</li>
   </ul>
   <dl class="facts">
     <div class="must"><dt>必須成立</dt><dd><ul><li>每次落子與撤銷要成對，盤面與雜湊值都要還原。</li><li>達到節點上限時，未完成的那一層不採用，未搜完的節點不寫入置換表。</li></ul></dd></div>
     <div><dt>檔案</dt><dd><a data-src="src/lib/search.c"></a></dd></div>
-    <div><dt>測試</dt><dd><code>test_node_limit.py</code>，加上 <a href="#verify">_bench</a> 的 <code>moves</code> 或 <code>strength</code></dd></div>
+    <div><dt>測試</dt><dd><code>test_node_limit.py</code>、<code>test_leaf_vcf.py</code>，加上 <a href="#verify">_bench</a> 的 <code>moves</code> 或 <code>strength</code></dd></div>
   </dl>
 </section>
 
 <section id="vcf">
   <h2>算殺</h2>
-  <p><code>vcfFindWin</code> 尋找連續衝四的必勝走法，只在主搜索開始前執行一次。找到時直接回傳，不進入主搜索。</p>
+  <p>算殺尋找連續衝四的必勝走法，用在兩個位置：</p>
+  <ul>
+    <li><strong>根節點</strong>：<code>vcfFindWin</code> 在主搜索開始前執行一次。找到時直接回傳走法，不進入主搜索。</li>
+    <li><strong>葉節點</strong>：<code>vcfLeafWin</code> 在主搜索剩零層或一層時執行，讓搜索看得到深度以外的連續衝四。每次只有少量節點預算，沒有三或四、或靜態評估已足以剪枝時不執行。</li>
+  </ul>
   <p>對手每次只有一個擋點，分支很少，所以能算得比主搜索更深。遇到下列情況會放棄該路線：</p>
   <ul>
     <li>對手已經有成五點，會先獲勝。</li>
     <li>對手擋子時同時做出自己的四。</li>
-    <li>超過深度或節點上限。</li>
+    <li>超過算殺自己的深度或節點預算。</li>
   </ul>
   <p>這個判斷可能漏掉必勝走法，但不會把不必勝的走法當成必勝。</p>
   <dl class="facts">
     <div><dt>檔案</dt><dd><a data-src="src/lib/vcf.c"></a></dd></div>
-    <div><dt>測試</dt><dd><code>test_vcf.py</code></dd></div>
+    <div><dt>測試</dt><dd><code>test_vcf.py</code>、<code>test_leaf_vcf.py</code></dd></div>
   </dl>
 </section>
 

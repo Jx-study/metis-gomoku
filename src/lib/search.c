@@ -8,10 +8,13 @@
 #include "zobrist.h"
 #include "boardstate.h"
 #include "vcf.h"
+#include "lines.h"
 
 #define ASPIRATION_WINDOW 2000        // 根節點窄窗的半寬
 #define DECIDED_SCORE 9000000         // 絕對值不低於此值視為勝負已定，不是靜態評估
 #define FUTILITY_BONUS 1000           // 深度 1 時，假設走子方再下一手至少增加的分數
+#define LEAF_VCF_NODES 50             // 單次葉節點算殺的節點預算
+#define VCF_WIN_SCORE DECIDED_SCORE   // 算殺必勝，低於實際連五的分數
 
 static long long nodeLimit = 0;       // 0 表示不限
 static long long searchNodes = 0;
@@ -50,6 +53,22 @@ static void recordKiller(const Move *m, int ply) {
     killers[ply][0][1] = m->y;
 }
 
+// 行棋方是否有連續衝四強制勝，用掉的節點計入節點上限
+static bool leafVcf(int board[BOARD_MAX][BOARD_MAX], int player, int minX, int maxX, int minY, int maxY, int *wx, int *wy) {
+    // 沒有三或四就無從起算
+    int now[16] = {0};
+    checkNow(board, minX, maxX, minY, maxY, player, now);
+    if (now[3] + now[4] + now[7] + now[8] + now[9] + now[10] + now[11] + now[12] + now[13] + now[14] == 0) return false;
+
+    int budget = LEAF_VCF_NODES;
+    if (nodeLimit > 0 && nodeLimit - searchNodes < budget) budget = (int)(nodeLimit - searchNodes);
+    int used;
+    bool found = vcfLeafWin(board, player, budget, minX, maxX, minY, maxY, wx, wy, &used);
+    searchNodes += used;
+    if (nodeLimit > 0 && searchNodes > nodeLimit) searchStopped = true;
+    return found;
+}
+
 // Alpha Beta --> minimax函數
 static int miniMax(int board[BOARD_MAX][BOARD_MAX], int depth, bool isMaximizing, int currentPlayer, int ai, int alpha, int beta, int minX, int maxX, int minY, int maxY) {
     // 超過上限就停止；中止路徑的回傳值不會被採用
@@ -72,7 +91,14 @@ static int miniMax(int board[BOARD_MAX][BOARD_MAX], int depth, bool isMaximizing
 
     // 到達搜索深度限制，返回靜態評估分數
     if (depth == 0) {
-        return evaluate(board, minX, maxX, minY, maxY, ai);
+        int score = evaluate(board, minX, maxX, minY, maxY, ai);
+        // 算殺只會讓行棋方更好，靜態分已能剪枝就不必算
+        int wx, wy;
+        if ((isMaximizing ? score < beta : score > alpha) &&
+            leafVcf(board, currentPlayer, minX, maxX, minY, maxY, &wx, &wy)) {
+            return isMaximizing ? VCF_WIN_SCORE : -VCF_WIN_SCORE;
+        }
+        return score;
     }
 
     // 在置換表中查找當前棋盤狀態
@@ -115,6 +141,17 @@ static int miniMax(int board[BOARD_MAX][BOARD_MAX], int depth, bool isMaximizing
         if (staticScore > -DECIDED_SCORE && staticScore < DECIDED_SCORE) {
             if (isMaximizing && beta != INT_MAX && staticScore + FUTILITY_BONUS >= beta) return staticScore + FUTILITY_BONUS;
             if (!isMaximizing && alpha != INT_MIN && staticScore - FUTILITY_BONUS <= alpha) return staticScore - FUTILITY_BONUS;
+        }
+
+        // 深度 0 的行棋方固定是同一色，這一層也算才涵蓋另一色
+        int wx, wy;
+        bool won = leafVcf(board, currentPlayer, minX, maxX, minY, maxY, &wx, &wy);
+        if (searchStopped) return 0;
+        if (won) {
+            int score = VCF_WIN_SCORE + depth * 10000;  // 越早必勝分數越高
+            if (!isMaximizing) score = -score;
+            storeHashEntry(currentZobristKey, depth, score, 'E', wx, wy);
+            return score;
         }
     }
 

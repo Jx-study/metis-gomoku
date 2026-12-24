@@ -4,6 +4,7 @@
 #include "boardstate.h"
 #include "lines.h"
 #include "movegen.h"
+#include "pattern.h"
 
 // VCF：連續衝四的強制勝搜索
 // 守方應手唯一（擋成五點），樹極窄，故能搜得比主搜索 7 層深很多。
@@ -18,6 +19,7 @@
 #define VCF_MAX_FIVE_PTS 8
 
 static long long vcfNodes = 0;
+static long long vcfLimit = VCF_MAX_NODES;  // 葉節點入口會暫時調低
 
 // 列出 player 落子即成五的空點，回傳總數（可能多於寫入 pts 的數量）
 static int listFivePoints(int board[BOARD_MAX][BOARD_MAX], int player,
@@ -35,13 +37,25 @@ static int listFivePoints(int board[BOARD_MAX][BOARD_MAX], int player,
     return n;
 }
 
+// 落子後任一方向成四、成五或長連；都沒有就不可能是成四著法，不必跑 judgeMove
+static bool mayMakeFour(int x, int y, int player) {
+    for (int i = 0; i < 4; i++) {
+        switch (patternTable[windowIdx[player - 1][y][x][i]]) {
+            case 4: case 5: case 8: case 10: case 12: case 15: return true;
+        }
+    }
+    return false;
+}
+
 // 列舉 player 的成四著法（含直接成五），依威脅程度降冪排序
 static int listFourMoves(int board[BOARD_MAX][BOARD_MAX], int player, Move *moves,
                          int minX, int maxX, int minY, int maxY) {
+    ensurePatternTable();
     int n = 0;
     for (int y = minY; y <= maxY; y++) {
         for (int x = minX; x <= maxX; x++) {
             if (board[y][x] != 0 || !hasAdjacentPiece(board, x, y)) continue;
+            if (idxValid && !mayMakeFour(x, y, player)) continue;
             int verdict = judgeMove(board, x, y, player);
             if (verdict < 1) continue;   // 已有子，或黑棋禁手點不能當攻擊手段
             if (verdict == 2) {          // 直接成五
@@ -62,7 +76,7 @@ static int listFourMoves(int board[BOARD_MAX][BOARD_MAX], int player, Move *move
 static int vcfSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int ply,
                      int minX, int maxX, int minY, int maxY, int *wx, int *wy) {
     if (ply > VCF_MAX_PLY) return 0;
-    if (++vcfNodes > VCF_MAX_NODES) return 0;
+    if (++vcfNodes > vcfLimit) return 0;
 
     int defender = 3 - attacker;
     Move moves[BOARD_MAX * BOARD_MAX];
@@ -112,6 +126,8 @@ static int vcfSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int ply,
         removeStone(board, x, y);
 
         if (win) { *wx = x; *wy = y; return 1; }
+        // 葉節點的節點數計入搜索上限，超出預算後不可再展開
+        if (vcfLimit < VCF_MAX_NODES && vcfNodes > vcfLimit) return 0;
     }
     return 0;
 }
@@ -121,6 +137,19 @@ int vcfFindWin(int board[BOARD_MAX][BOARD_MAX], int attacker,
                int minX, int maxX, int minY, int maxY, int *wx, int *wy) {
     vcfNodes = 0;
     return vcfSearch(board, attacker, 1, minX, maxX, minY, maxY, wx, wy);
+}
+
+// 葉節點入口：換上自己的計數與預算，結束後還原根節點的計數
+int vcfLeafWin(int board[BOARD_MAX][BOARD_MAX], int attacker, int budget,
+               int minX, int maxX, int minY, int maxY, int *wx, int *wy, int *used) {
+    long long rootNodes = vcfNodes;
+    vcfNodes = 0;
+    vcfLimit = budget;
+    int found = vcfSearch(board, attacker, 1, minX, maxX, minY, maxY, wx, wy);
+    *used = (int)vcfNodes;
+    vcfNodes = rootNodes;
+    vcfLimit = VCF_MAX_NODES;
+    return found;
 }
 
 long long getVcfNodes(void) { return vcfNodes; }
