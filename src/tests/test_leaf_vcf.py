@@ -91,3 +91,22 @@ def test_limit_is_exact_wherever_it_stops(engine, offsets, player):
         _, nodes, unchanged, _ = engine.search(offsets, player, limit)
         assert nodes == limit + 1
         assert unchanged
+
+
+# 白棋先做一手就有連續衝四；根節點算殺找不到，主搜索第 2 層的葉節點找得到
+WIN_AT_DEPTH_2 = [
+    (0, 0, BLACK), (1, 0, WHITE), (-1, 0, BLACK), (2, -1, WHITE), (0, 1, BLACK), (0, -1, WHITE),
+    (1, 2, BLACK), (-2, -1, WHITE), (-1, 1, BLACK), (1, -1, WHITE), (-1, -1, BLACK), (3, -1, WHITE),
+    (4, -1, BLACK), (-1, -2, WHITE), (2, 3, BLACK), (3, 4, WHITE), (-1, 2, BLACK),
+]
+
+
+@pytest.mark.parametrize("limit", [0, 100])
+def test_search_stops_at_the_layer_that_finds_a_win(engine, limit):
+    """找到必勝就不再加深，也不會因為後面的層碰到上限而退回較淺的結果。"""
+    found, _ = probe(engine, engine.board(WIN_AT_DEPTH_2), WHITE)
+    assert not found, "場景擺錯：根節點算殺就找得到，測不到主搜索"
+    move, nodes, _, _ = engine.search(WIN_AT_DEPTH_2, WHITE, limit)
+    assert engine.lib.getSearchDepth() == 2
+    assert nodes < 100
+    assert move == (6, 10)

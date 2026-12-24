@@ -310,8 +310,8 @@ static void findBestMoveImpl(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *b
             parityY = best.y;
             parityDepth = d;
         }
-        // 已找到必勝走法，不需要再加深
-        if (bestScore >= 10000000) break;
+        // 已找到必勝走法（含葉節點算殺），不需要再加深
+        if (bestScore >= DECIDED_SCORE) break;
     }
     if (searchStopped && parityDepth > 0) {
         *bestX = parityX;
