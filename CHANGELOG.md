@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.1](https://github.com/Jx-study/metis-gomoku/compare/v1.3.0...v1.3.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **_bench:** include stdbool.h in the generated profiler source ([5728330](https://github.com/Jx-study/metis-gomoku/commit/5728330f924e592371253460ef6defea2bf841f5))
+* **_bench:** include stdbool.h in the generated profiler source ([667a07a](https://github.com/Jx-study/metis-gomoku/commit/667a07af5f54d85ba9273f63941c8befadf48302))
+
 ## [1.3.0](https://github.com/Jx-study/metis-gomoku/compare/v1.2.1...v1.3.0) (2026-12-24)
 
 
