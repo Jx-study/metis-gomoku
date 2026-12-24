@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/Jx-study/metis-gomoku/compare/v1.3.1...v1.4.0) (2026-12-24)
+
+
+### Features
+
+* **eval:** score positions with a threat table ([08bcdb9](https://github.com/Jx-study/metis-gomoku/commit/08bcdb9edc3fab679682f28ec1e2c12a31519b06))
+
 ## [1.3.1](https://github.com/Jx-study/metis-gomoku/compare/v1.3.0...v1.3.1) (2026-12-24)
 
 
