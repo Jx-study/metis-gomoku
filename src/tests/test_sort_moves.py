@@ -248,3 +248,9 @@ class TestWhiteOverlineDefense:
         stones = [(x, y, BLACK) for x, y in black] + self.WHITE_ROW
         assert [(x, y) for x, y, _ in sort_moves(stones, BLACK)] == [(5, 7)]
         assert ai_round(stones, BLACK, len(stones) + 1) == (5, 7)
+
+    def test_white_takes_its_overline_point_before_blocking(self, sort_moves):
+        """黑棋同時有四時，白棋要直接下長連獲勝，不是去擋。"""
+        black_four = [(2, 7), (9, 7), (3, 2), (4, 2), (5, 2), (6, 2)]
+        stones = [(x, y, BLACK) for x, y in black_four] + self.WHITE_ROW
+        assert [(x, y) for x, y, _ in sort_moves(stones, WHITE)] == [(5, 7)]
