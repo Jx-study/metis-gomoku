@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.3.0](https://github.com/Jx-study/metis-gomoku/compare/v1.2.1...v1.3.0) (2026-12-24)
+
+
+### Features
+
+* **_bench:** record per-move time and node counts in selfplay ([5fae477](https://github.com/Jx-study/metis-gomoku/commit/5fae477f1544afb880e66e5a2c579d21008d9000))
+* **Gomoku:** cap AI thinking time with a node limit ([ed26767](https://github.com/Jx-study/metis-gomoku/commit/ed26767df2c8d6d591f020bbbc5d2a86c808dc12))
+* **search:** cap miniMax with an optional per-move node limit ([de6b780](https://github.com/Jx-study/metis-gomoku/commit/de6b780c3c9eece63c0d67f959681aa6656bbf0a))
+* **search:** detect forced four wins at leaf nodes ([6c7f9a2](https://github.com/Jx-study/metis-gomoku/commit/6c7f9a2e004b8481b3d1650025eacdc6ac1ceb3a))
+* **search:** make the AI stronger and limit its thinking time ([d1ea49c](https://github.com/Jx-study/metis-gomoku/commit/d1ea49c5934ec190324679181d7267cb088edf50))
+* **web:** cap AI thinking time with a node limit ([d733174](https://github.com/Jx-study/metis-gomoku/commit/d73317424ab5d317567e19f71df464143a64d544))
+
+
+### Performance Improvements
+
+* **movegen:** select only the searched moves instead of sorting all ([50ff9de](https://github.com/Jx-study/metis-gomoku/commit/50ff9dec9160a56a0fe27d65445f549612b3528a))
+* **search:** add aspiration windows and depth-1 reverse futility ([dba8c97](https://github.com/Jx-study/metis-gomoku/commit/dba8c97d74415a1c8689a1267bb40e63941a13e2))
+* **search:** probe later moves with a null window (PVS) ([0c7c5e6](https://github.com/Jx-study/metis-gomoku/commit/0c7c5e6eb4aca871a7f08b4d2464d4511b4c5653))
+* **search:** stop deepening once a forced win is found ([f8f3497](https://github.com/Jx-study/metis-gomoku/commit/f8f349763135813a47207a8737d731f4f8a44061))
+* **search:** try killer moves before other quiet candidates ([5af9e53](https://github.com/Jx-study/metis-gomoku/commit/5af9e53ef61d20635e20c41f2a44da4b6e42cfac))
+* **vcf:** cap root VCF time and remember failed positions ([638b928](https://github.com/Jx-study/metis-gomoku/commit/638b928c24af182d829f64330e18c8ed666db4eb))
+
+
+### Bug Fixes
+
+* **_bench:** count every board access in budget automatically ([e2b3155](https://github.com/Jx-study/metis-gomoku/commit/e2b31557c6d7beef6418617edb1ffb3cfed51608))
+* **movegen:** let white see its own overline wins ([06af0be](https://github.com/Jx-study/metis-gomoku/commit/06af0be992fea724dee0eba82dd08932be733faf))
+* **movegen:** make black block white overline wins ([d117bb8](https://github.com/Jx-study/metis-gomoku/commit/d117bb86b6e032fa60097b3a6c79da7b0a2c2a25))
+* **search:** search the whole board instead of the root bounds ([7a8e8e6](https://github.com/Jx-study/metis-gomoku/commit/7a8e8e6e6da51f76bfdfe23516d5674d175c0e7a))
+* **selfplay:** let five win over overline in the match referee ([7df3465](https://github.com/Jx-study/metis-gomoku/commit/7df3465e3880421ec1518742e729fc0ecca452cd))
+* **ui:** show sub-second totals on the player clocks ([bfa8b8f](https://github.com/Jx-study/metis-gomoku/commit/bfa8b8f0144a8bfc7ae25a68558e78b2821f3a5c))
+* **ui:** show sub-second totals on the player clocks ([a128b7e](https://github.com/Jx-study/metis-gomoku/commit/a128b7e5088c840a6e96d5b216f2f793e139efa6))
+* **web:** keep the board square in Safari ([#26](https://github.com/Jx-study/metis-gomoku/issues/26)) ([f12f824](https://github.com/Jx-study/metis-gomoku/commit/f12f8241a4b081f6ba2453c96e3ddd2aa8fe4071))
+
 ## [1.2.1](https://github.com/Jx-study/metis-gomoku/compare/v1.2.0...v1.2.1) (2026-12-23)
 
 
