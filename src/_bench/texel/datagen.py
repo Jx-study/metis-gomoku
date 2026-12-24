@@ -1,6 +1,6 @@
 """平行自對弈產生訓練棋譜。
 
-用法: python datagen.py <dll> <games> <out.txt> [--params p.json] [--extra 2-6] [--seed 1] [--jobs 14]
+用法: python datagen.py <dll> <games> <out.txt> [--extra 2-6] [--seed 1] [--jobs 14]
 
 開局 = RIF 三手 + 隨機 extra 手（引擎確定性，不隨機就只有 104 盤不同的棋）。
 輸出每行: 走法序列 x,y,p ... | nopen=N result=W
@@ -20,7 +20,6 @@ out 檔旁的 <out>.dllhash 記錄生成當下 ai.dll 的 sha256。
 """
 import argparse
 import hashlib
-import json
 import multiprocessing as mp
 import os
 import random
@@ -38,14 +37,11 @@ def _dll_hash(path):
 _black = _white = None
 
 
-def _init(dll, params):
+def _init(dll):
     global _black, _white
     pid = os.getpid()
     _black = engine.load(dll, f"dg{pid}_b")
     _white = engine.load(dll, f"dg{pid}_w")
-    if params:
-        engine.set_params(_black, params)
-        engine.set_params(_white, params)
 
 
 def _task(args):
@@ -63,13 +59,11 @@ def main():
     ap.add_argument('dll')
     ap.add_argument('games', type=int)
     ap.add_argument('out')
-    ap.add_argument('--params')
     ap.add_argument('--extra', default='2-6')
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--jobs', type=int, default=14)
     a = ap.parse_args()
     lo, hi = map(int, a.extra.split('-'))
-    params = json.load(open(a.params)) if a.params else None
 
     dll_hash = _dll_hash(a.dll)
     hash_path = a.out + '.dllhash'
@@ -105,7 +99,7 @@ def main():
             seen.add(tuple(tuple(int(v) for v in t.split(',')) for t in seq))
 
     attempted = done
-    with mp.Pool(a.jobs, _init, (os.path.abspath(a.dll), params)) as pool, open(a.out, 'a') as f:
+    with mp.Pool(a.jobs, _init, (os.path.abspath(a.dll),)) as pool, open(a.out, 'a') as f:
         # 依序取結果，attempted 才等於已完成的 seed 前綴
         for moves, nopen, w, reason in pool.imap(_task, tasks, chunksize=4):
             reasons[reason] = reasons.get(reason, 0) + 1
