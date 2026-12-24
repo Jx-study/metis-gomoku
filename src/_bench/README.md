@@ -28,6 +28,7 @@ gcc -shared -o old.dll -fPIC old.c
 |---|---|---|
 | `moves` | 走法有沒有變 | `lib/ab_fresh.py`（每盤面各開一個新 process）與它產生的 `lib/_one.py` |
 | `strength` | 棋力有沒有退步 | `lib/selfplay.py`、`lib/openings_rif.py`（RIF 開局池，含旋轉與鏡像變體） |
+| `movestats` | 每手要等多久 | `lib/move_stats.py`（讀 `strength --stats` 的 CSV） |
 | `budget` | 下一個該優化誰 | `lib/count_budget.py` |
 | `cells` | `checkLine` 每次讀幾格 | `lib/count_cells.py` |
 | `hotspots` | 各函數被呼叫幾次 | `lib/gen_profiled.py`、`lib/ai_profiled.c`、`lib/benchmark_ai.py` |
@@ -58,6 +59,10 @@ gcc -I lib -shared -o base.dll -fPIC lib/zobrist.c lib/pattern.c lib/boardstate.
 # 棋力有沒有退步
 cp ../ai.dll ./new.dll                 # 兩個路徑必須是不同檔案，new.dll 用完可刪
 python bench.py strength ./base.dll ./new.dll [games] [--quiet] [--pgn out.pgn]
+
+# 每手耗時與節點數；--node-limit 只套在新版，--target 把目標秒數換算成節點上限
+python bench.py strength ./base.dll ./new.dll 208 --quiet --stats moves.csv --node-limit 700000
+python bench.py movestats moves.csv --target 5
 
 # 下一個該優化誰；budget/cells/hotspots 做文字插樁，量的是 ai_unity.c
 # （unity build，一串 #include 各模組 .c，展開後供插樁腳本讀取，不用於正式編譯）
@@ -158,6 +163,7 @@ after  = ../lib/ai_unity.c（查表）
 | 某個改動讓工作變多還變少 | `bench.py budget`，或 `bench.py cells`（只針對 `checkLine`） |
 | 各函數被呼叫幾次 | `bench.py hotspots` 的呼叫數欄 |
 | 使用者實際等多久 | `bench.py moves` 的冷啟動秒數 |
+| 每手最壞要等多久、節點上限該設多少 | `bench.py movestats` |
 
 要證明某個函數變快了，看確定性證據。秒數只有在差異大到蓋過雜訊時才可用。
 
