@@ -39,7 +39,7 @@ def assert_compiles(path):
 
 def test_budget_probes_match_engine(engine_source):
     _, funcs, sites = count_budget.instrument(engine_source)
-    assert {"fbPlace", "fbRemove", "updateLines", "genMoves", "miniMax"} <= set(funcs)
+    assert {"fbPlace", "fbRemove", "updateLines", "fbListLegal", "miniMax"} <= set(funcs)
     assert {array for _, array, _ in sites} == {*count_budget.ARRAYS, *count_budget.FIELDS}
 
 

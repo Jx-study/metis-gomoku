@@ -22,9 +22,9 @@ import unity
 
 # 要插樁的函數：呼叫次數 + inclusive 耗時
 TARGETS = [
-    "evaluate", "miniMax", "genMoves", "endGame",
-    "checkWin", "checkLine", "judgeMove",
-    "fbPlace", "fbRemove", "fbJudge", "fbGenMoves",
+    "miniMax", "vcfRootMate", "vcfLeafMate",
+    "fbListLegal", "fbListFours", "fbListFoulMakers",
+    "fbEvaluate", "fbScore", "fbJudge", "fbPlace", "fbRemove",
 ]
 
 HERE = os.path.dirname(os.path.abspath(__file__))

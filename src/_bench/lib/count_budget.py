@@ -232,10 +232,10 @@ def report(per_board, funcs, sites):
     all_sites = [sum(col) for col in zip(*(v for _, _, v in per_board))]
 
     print("每個盤面的工作量（確定性，重跑結果相同）\n")
-    print("%-10s %10s %11s %12s %12s" % ("盤面", "落子/撤銷", "checkLine", "讀取", "寫入"))
+    print("%-10s %10s %11s %12s %12s" % ("盤面", "落子/撤銷", "miniMax", "讀取", "寫入"))
     for name, calls, values in per_board + [("合計", all_calls, all_sites)]:
         print("%-10s %10d %11d %12d %12d"
-              % (name, calls_of(calls, *moves), calls_of(calls, "checkLine"),
+              % (name, calls_of(calls, *moves), calls_of(calls, "miniMax"),
                  accesses(values, False), accesses(values, True)))
 
     rows = {}

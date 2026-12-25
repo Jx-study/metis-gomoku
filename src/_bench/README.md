@@ -109,17 +109,23 @@ pytest src/tests/test_zobrist.py
 
 目標函數若改名或改簽名，`gen_profiled.py` 會以非 0 結束並印出是哪個函數抽不到簽名。
 
-插樁的函數：`miniMax`（遞迴，只計次）、`genMoves`、`endGame`、`evaluate`、`checkWin`、`checkLine`、`judgeMove`、`fbPlace`、`fbRemove`、`fbJudge`、`fbGenMoves`。
+插樁的函數：
 
-計時用 `QueryPerformanceCounter`；`clock()` 在 Windows 的粒度太粗，量 `checkLine` 會全部讀成 0。
+- 搜索：`miniMax`（遞迴，只計次）、`vcfRootMate`、`vcfLeafMate`
+- 候選與防守應手：`fbListLegal`、`fbListFours`、`fbListFoulMakers`
+- 盤面：`fbEvaluate`、`fbScore`、`fbJudge`、`fbPlace`、`fbRemove`
+
+`checkLine`、`genMoves`、`evaluate` 等直接讀盤面的函數只供規則入口與測試使用，搜索不經過它們，所以不插樁。
+
+計時用 `QueryPerformanceCounter`；`clock()` 在 Windows 的粒度太粗，量 `fbPlace` 會全部讀成 0。
 
 ### 數字的意義
 
-- 秒數是 inclusive 且互相巢狀的（`fbJudge` 被 `judgeMove`、`fbGenMoves` 呼叫，`genMoves` 又呼叫 `fbGenMoves`），不能相加當 100%
+- 秒數是 inclusive 且互相巢狀的（`fbListLegal` 呼叫 `fbJudge`，`fbJudge` 又呼叫 `fbPlace`），不能相加當 100%
 - 每一行讀作「該函數的總耗時佔這一手的比例」
 - 呼叫數上萬的函數，秒數已經不能用，這些列會標 `*`：只讀呼叫數，工作量改用 `bench.py budget`
 
-秒數失效是因為一對 `QueryPerformanceCounter` 比 `checkLine` 這種只有幾次陣列存取的函數還貴，插樁本身就蓋過被量的對象。
+秒數失效是因為一對 `QueryPerformanceCounter` 比 `fbScore` 這種只有幾次陣列存取的函數還貴，插樁本身就蓋過被量的對象。
 
 ## 確定性指標
 
@@ -129,6 +135,8 @@ pytest src/tests/test_zobrist.py
 
 - 每個函數讀寫 `board` 與 `fastBoard` 各欄位幾次、各佔多少
 - 每次落子平均改變幾格的棋型，這是增量維護的主要成本
+
+`budget` 與 `hotspots` 都不設節點上限，此時搜索以 `MAX_DEPTH` 封頂，不會用到迭代加深的層數上限。
 
 存取次數與呼叫數是自動計數，新增或改寫掃描會直接出現在報表，不必更新腳本：
 
@@ -186,7 +194,7 @@ after  = ../lib/ai_unity.c（查表）
 
 **3. 耗時接近 0 的盤面是沒有搜索，不是搜索得快。**
 
-`hotspots` 與 `budget` 的部分盤面會被 `genMoves` 開頭的 `endGame` 快速路徑短路（找到立即勝著就直接回傳），完全不進 minimax，時間不能用來判斷搜索效能。要量搜索就看 `quiet-*` 那三個沒有立即勝著的盤面（`moves` 用的也是這組）。
+`hotspots` 與 `budget` 的部分盤面有立即勝著，搜索入口的 `findForcedMove` 直接回傳，完全不進 `miniMax`，時間不能用來判斷搜索效能。要量搜索就看 `quiet-*` 那三個沒有立即勝著的盤面（`moves` 用的也是這組）。
 
 **4. selfplay 的勝率解析度有限。**
 
