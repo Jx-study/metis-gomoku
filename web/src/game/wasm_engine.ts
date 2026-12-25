@@ -6,7 +6,7 @@ import type { EngineRequest } from './engine'
 import type { Board, Point } from './state'
 
 // AI 每手的搜索節點上限，限制最長等待時間；與桌面版的 const.AI_NODE_LIMIT 相同
-export const AI_NODE_LIMIT = 700_000
+export const AI_NODE_LIMIT = 450_000
 
 export class WasmEngine {
   readonly boardMax: number
