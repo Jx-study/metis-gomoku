@@ -232,6 +232,59 @@ def test_aborted_layer_leaves_a_proven_loss(engine, name):
     assert replaced, "沒有任何上限停在 trap 證明必敗之後，要重挑場景或上限範圍"
 
 
+# 黑白交替；依序重播白棋的每一手，置換表與歷史分數才與實際對局相同
+MOSTLY_LOST_GAME = [(7, 7), (7, 6), (6, 6), (5, 5), (8, 7), (5, 6), (7, 8), (6, 9), (8, 8)]
+
+
+def test_aborted_layer_skips_low_ranked_moves(engine):
+    """排序在前的手幾乎都已證明必敗時，不改下排序很後面的手。
+
+    (3, 3) 是排序最前、還沒證明必敗的手，離雙方的棋子很遠，擋不住任何威脅。
+    """
+    if engine.bm != 15:
+        pytest.skip("場景以 15 路棋盤撰寫")
+    offsets = [(x - 7, y - 7, BLACK if i % 2 == 0 else WHITE) for i, (x, y) in enumerate(MOSTLY_LOST_GAME)]
+    limit = 450000
+    engine.lib.initTranspositionTable()
+    for count in (3, 5, 7, 9):
+        move, nodes, _, before = engine.search(offsets[:count], WHITE, limit, reset=False)
+    assert nodes == limit + 1, "最後一手沒有中途停止，要重挑場景"
+    assert_legal(engine, before, move, WHITE)
+    assert engine.lib.getSearchScore() > -DECIDED_SCORE, "沒有搜完就宣稱必敗"
+    assert move != (3, 3)
+
+
+# 輪到白棋，排序在前的手都已證明必敗，其中撐得最久的不是中止時採用的手
+MOSTLY_LOST = """
+    ...............
+    ........O......
+    ........XO.....
+    ....X..OX......
+    ....X.OXXX.....
+    ...X.OXXXOX....
+    ...XOXOXOOOOX..
+    ...XOOOXOO.....
+    ...OOXOOXXO....
+    ...XXOXO.......
+    ...XOOOOX......
+    ..XX.X.XX......
+    .OO............
+    ...............
+    ...............
+"""
+
+
+def test_aborted_layer_plays_the_longest_surviving_move(engine):
+    """沒有排序靠前的未證明手時，改下撐得最久的必敗手，不留在中止時採用的 (3, 3)。"""
+    if engine.bm != 15:
+        pytest.skip("場景以 15 路棋盤撰寫")
+    limit = 350000
+    move, nodes, _, _ = engine.search(parse_rows(MOSTLY_LOST), WHITE, limit)
+    assert nodes == limit + 1, "沒有中途停止，要重挑場景"
+    assert engine.lib.getSearchScore() > -DECIDED_SCORE, "沒有搜完就宣稱必敗"
+    assert move == (12, 10)
+
+
 def test_reset_makes_the_search_repeatable(engine):
     """initTranspositionTable 清掉置換表、無解局面表與歷史分數，重開新局不受前一局影響。"""
     def run():
