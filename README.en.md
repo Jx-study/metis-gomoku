@@ -35,7 +35,7 @@ Get the file for your platform from [Releases](https://github.com/Jx-study/metis
 | macOS | `Gomoku-macos` | `xattr -cr Gomoku-macos && chmod +x Gomoku-macos` |
 | Linux | `Gomoku-linux` | `chmod +x Gomoku-linux` |
 
-The executables are unsigned. The macOS and Linux builds have not been tested on real hardware.
+The executables are unsigned. The macOS build has not been tested on real hardware.
 
 ## Run from source
 

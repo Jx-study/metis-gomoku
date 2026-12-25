@@ -35,7 +35,7 @@
 | macOS | `Gomoku-macos` | `xattr -cr Gomoku-macos && chmod +x Gomoku-macos` |
 | Linux | `Gomoku-linux` | `chmod +x Gomoku-linux` |
 
-執行檔未簽章。macOS 與 Linux 版本未經實機測試。
+執行檔未簽章。macOS 版本未經實機測試。
 
 ## 從原始碼執行
 
