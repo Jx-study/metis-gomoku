@@ -1,4 +1,4 @@
-"""`selectTopMoves` 只排出會被搜索的前綴，結果須與「全部排序後截斷」相同。
+"""`selectTopMoves` 只排出前幾名，結果須與「全部排序後截斷」相同。
 
 需要先編譯共享庫（cd src && python utils/build.py），找不到時整個模組會被 skip。
 """
@@ -33,7 +33,7 @@ def select():
     lib.selectTopMoves.argtypes = [ctypes.POINTER(Move)] + [ctypes.c_int] * 4
 
     def _call(moves, top_n, first=NO_MOVE):
-        """回傳 (會被搜索的前綴, 整個陣列)。"""
+        """回傳 (選出的前綴, 整個陣列)。"""
         array = (Move * len(moves))(*moves)
         n = lib.selectTopMoves(array, len(moves), top_n, *first)
         result = [(m.x, m.y, m.score) for m in array]

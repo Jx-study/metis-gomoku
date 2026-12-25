@@ -1,4 +1,5 @@
 #include "boardstate.h"
+#include "zobrist.h"
 
 FastBoard fastBoard;
 bool idxValid = false;
@@ -22,6 +23,21 @@ static int classFromLines(const int line[16], int player) {
     return threes >= 2 ? FB_DOUBLE_THREE : FB_NONE;
 }
 
+// 白棋下在 (x, y) 後，某個方向的六格內沒有黑子且只差一子補滿
+static bool isOverlineFour(int board[BOARD_MAX][BOARD_MAX], int x, int y, int dx, int dy) {
+    for (int start = -5; start <= 0; start++) {
+        int white = 0, black = 0;
+        for (int i = start; i < start + 6; i++) {
+            int nx = x + i * dx, ny = y + i * dy;
+            bool inside = nx >= 0 && nx < BOARD_MAX && ny >= 0 && ny < BOARD_MAX;
+            if (!inside || board[ny][nx] == 1) black++;   // 牆視同黑子
+            else if (board[ny][nx] == 2) white++;
+        }
+        if (black == 0 && white == 4) return true;
+    }
+    return false;
+}
+
 // debug build 專用：fastBoard 必須等於直接讀盤面重算的結果
 // 暫時關閉 idxValid，讓對照的函數直接讀盤面
 static void checkBoardState(int board[BOARD_MAX][BOARD_MAX]) {
@@ -32,6 +48,7 @@ static void checkBoardState(int board[BOARD_MAX][BOARD_MAX]) {
     idxValid = false;
     ensurePatternTable();
 
+    const FbSet overline = fbOverlineFours(&fastBoard);
     int evalSum[2] = {0}, stones[2] = {0};
     int lineCount[2][16] = {{0}}, setCount[2][FB_CLASSES] = {{0}};
     for (int c = 0; c < FB_CELLS; c++) {
@@ -39,6 +56,9 @@ static void checkBoardState(int board[BOARD_MAX][BOARD_MAX]) {
         assert(fastBoard.cell[c] == stone);
         assert((fastBoard.occ[y + 2] >> x & 1) == (stone != 0));
         if (stone != 0) stones[stone - 1]++;
+        bool overlineFour = false;
+        for (int d = 0; d < 4; d++) overlineFour |= stone == 0 && isOverlineFour(board, x, y, dx[d], dy[d]);
+        assert(fbInSet(&overline, c) == overlineFour);
 
         for (int p = 0; p < 2; p++) {
             int cls = FB_NONE;
@@ -113,4 +133,16 @@ void removeStone(int board[BOARD_MAX][BOARD_MAX], int x, int y) {
 #ifdef BOARD_STATE_CHECK
     checkBoardState(board);
 #endif
+}
+
+void playStone(int board[BOARD_MAX][BOARD_MAX], int c, int player) {
+    int x = c % BOARD_MAX, y = c / BOARD_MAX;
+    placeStone(board, x, y, player);
+    updateZobristKey(x, y, player);
+}
+
+void takeBack(int board[BOARD_MAX][BOARD_MAX], int c, int player) {
+    int x = c % BOARD_MAX, y = c / BOARD_MAX;
+    removeStone(board, x, y);
+    updateZobristKey(x, y, player);
 }

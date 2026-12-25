@@ -12,7 +12,7 @@
 
 場景分兩類：
 - 真實搜索：取材自 test_vcf.py 的 LADDER 與 test_ai_opening.py 的中局佈局，
-  涵蓋算殺與主搜索的落子/撤銷入口。
+  涵蓋 vcfProbe 與主搜索（含葉節點算殺）的落子/撤銷入口。
 - 隨機落子與撤銷：搜索只會後進先出，其他順序的撤銷走另一條路徑，要單獨涵蓋。
 
 debug DLL 由本檔的 fixture 自動編譯，找不到 gcc 時整個模組會被 skip。
@@ -50,7 +50,7 @@ pytestmark = pytest.mark.skipif(
 
 BLACK, WHITE = 1, 2
 
-# 與 test_vcf.py 相同的兩手連殺場景：走進 vcfSearch 內部的 8 個落子/撤銷點
+# 與 test_vcf.py 相同的兩手連殺，會走到算殺內的落子與撤銷
 LADDER = [
     (-2, 0, WHITE), (-1, 0, WHITE), (0, 0, WHITE),
     (1, 1, WHITE), (1, 2, WHITE),
@@ -58,7 +58,7 @@ LADDER = [
     (5, 4, BLACK), (6, 4, BLACK), (5, 5, BLACK), (6, 5, BLACK),
 ]
 
-# 中局亂局，逼 findBestMove 真的跑 miniMax（非開局分支、非算殺秒殺）
+# 中局亂局，取自 test_ai_opening.py；雙方視角各跑一次
 MIDGAME = [
     (0, 0, BLACK), (0, 1, WHITE), (1, 1, BLACK), (-1, -1, WHITE),
     (2, 2, BLACK), (-1, 1, WHITE), (-2, -2, BLACK), (1, -1, WHITE),
@@ -196,7 +196,7 @@ class TestInvariantHoldsOnRealSearches:
     """驅動真實搜索路徑，assert 若失敗會讓子行程 abort，而不是拖垮測試套件。"""
 
     def test_aiRound_on_midgame_position(self, debug_dll):
-        """miniMax 的 2 個落子/撤銷點：吃到 findBestMove 的主搜索迴圈。"""
+        """aiRound 途中的每次落子與撤銷都要與整盤重算相同。"""
         r = _run_driver(debug_dll, "aiRound", MIDGAME, WHITE)
         assert r.returncode == 0, (
             f"debug DLL 在 aiRound 中途中止（returncode={r.returncode}）\n"
@@ -220,7 +220,7 @@ class TestInvariantHoldsOnRealSearches:
                 )
 
     def test_vcfProbe_on_forcing_position(self, debug_dll):
-        """LADDER 場景會遞迴進 vcfSearch，吃到它內部的 8 個落子/撤銷點。"""
+        """LADDER 場景會遞迴進 mateSearch，吃到它內部的落子/撤銷點。"""
         r = _run_driver(debug_dll, "vcfProbe", LADDER, WHITE)
         assert r.returncode == 0, (
             f"debug DLL 在 vcfProbe 中途中止（returncode={r.returncode}）\n"

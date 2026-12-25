@@ -178,7 +178,7 @@ void genMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int minX
             }
         }
     }
-    // 仍為 0 表示搜索框內真的無合法點，findBestMove 會留下 -1 哨兵
+    // 仍為 0 表示鄰域內沒有合法點
 }
 
 // 與 Big_Small 同序的整數鍵，大者在前；單一整數比較比逐欄比較快
@@ -186,7 +186,7 @@ static inline long long orderKey(const Move *m) {
     return (long long)m->score * (BOARD_MAX * BOARD_MAX) - (m->y * BOARD_MAX + m->x);
 }
 
-/* 返回值：會被搜索的候選數，這些候選已排在 moves 最前面，其餘順序不定 */
+/* 返回值：選出的候選數，這些候選已排在 moves 最前面，其餘順序不定 */
 int selectTopMoves(Move *moves, int count, int topN, int firstX, int firstY) {
     int n = 0;
     // 指定手不受截斷限制；同一點可能重複出現，取分數最高的那筆
@@ -221,7 +221,7 @@ int selectTopMoves(Move *moves, int count, int topN, int firstX, int firstY) {
 }
 
 // 完整排序版，供檢查全部候選，自己重建 fastBoard
-// 搜索改用 selectTopMoves
+// 主搜索不經過 genMoves，候選由 search.c 的 genAll 產生
 void sortMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int minX, int maxX, int minY, int maxY, int player) {
     rebuildBoardState(board);
     idxValid = true;

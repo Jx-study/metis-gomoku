@@ -88,7 +88,39 @@ int fbScore(const FastBoard *b, int c, int player);
 // 列出方 p 威脅類別在 first 到 last 之間的空格，回傳格數
 int fbListCells(const FastBoard *b, int p, int first, int last, uint8_t cells[FB_CELLS]);
 
-// 列出 5x5 內有子、合法且分數不為 0 的空格，回傳候選數
+// 方 p 的某個威脅類別中格號最小的空格，沒有時回傳 -1
+int fbFirstCell(const FastBoard *b, int p, int cls);
+
+// 落子後同時有兩個以上的成五點；FB_DOUBLE_FOUR 含四三，要靠它區分
+bool fbMakesTwoFives(const FastBoard *b, int c, int player);
+
+// 落子後形成能推進成活四的三
+bool fbMakesThree(const FastBoard *b, int c, int player);
+
+// 一格落子後成四的各條線上，列出該格兩側五格內的空格，回傳格數
+#define FB_FOUR_LINE_CELLS 40
+int fbListFourLines(const FastBoard *b, int c, int player, uint8_t cells[FB_FOUR_LINE_CELLS]);
+
+// 白棋落子後只差一子成長連的空格，白棋沒有成五點時才能呼叫
+// 棋型碼只認恰好五，威脅類別看不到這種四
+FbSet fbOverlineFours(const FastBoard *b);
+
+static inline bool fbInSet(const FbSet *s, int c) { return s->w[c >> 6] >> (c & 63) & 1; }
+
+// 該方沒有成五點時才能呼叫
+// 列出 player 落子後會有成五點的空格，活四與雙四在前，回傳格數
+int fbListFours(const FastBoard *b, int player, uint8_t cells[FB_CELLS]);
+
+// 黑棋能下在格 c 時，列出白棋落子後使 c 變成禁手的空格，回傳格數
+int fbListFoulMakers(FastBoard *b, int c, uint8_t cells[FB_CELLS]);
+
+// 行棋方視角的靜態評估；行棋方由呼叫端指定，不看子數
+int fbEvaluate(const FastBoard *b, int player);
+
+// 列出 5x5 內有子且合法的空格，回傳格數
+int fbListLegal(FastBoard *b, int player, uint8_t cells[FB_CELLS]);
+
+// fbListLegal 之中分數不為 0 的格，回傳候選數
 int fbGenMoves(FastBoard *b, int player, Move *moves);
 
 #endif

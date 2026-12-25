@@ -1,5 +1,7 @@
 #ifndef PATTERN_H
 #define PATTERN_H
+#include <stdbool.h>
+
 #include "types.h"
 
 // 棋型查表：一條方向線的 11 格窗口（中心 + 左右各 5）換成棋型 index
@@ -8,6 +10,12 @@
 #define CELL_SELF  1
 #define CELL_OPP   2   // 含出界的牆
 #define PATTERN_TABLE_SIZE 59049   // 3^10
+
+// 再加一子能成五的棋型碼：活四、衝四、跳活四、跳四
+static inline bool isFourCode(int code) { return code == 4 || code == 8 || code == 10 || code == 12; }
+
+// 再加一子能成活四的棋型碼：活三、跳活三、偏活跳三、偏活三
+static inline bool isThreeCode(int code) { return code == 3 || code == 9 || code == 11 || code == 13; }
 
 extern unsigned char patternTable[PATTERN_TABLE_SIZE];
 extern const int POW3[10];

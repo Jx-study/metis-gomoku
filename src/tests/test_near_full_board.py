@@ -2,6 +2,7 @@
 
 盤面用 (x // 2 + y) % 2 交錯著色，任何方向最長連續 2 子，雙方都沒有成五，
 挖掉幾格後搜索必然跑到「某方無合法著法」的節點。
+另測鄰域內沒有候選的保底：盤上沒有棋子時改從全盤合法手選。
 
 需要先編譯共享庫（cd src && python utils/build.py），找不到時整個模組會被 skip。
 """
@@ -70,3 +71,14 @@ def test_near_full_board_returns_empty_cell(lib, empties):
         lib.aiRound(ctypes.byref(b), player, stones + 1, ctypes.byref(bx), ctypes.byref(by))
         move = (bx.value, by.value)
         assert move in holes or move == (-1, -1), f"holes={holes} move={move}"
+
+
+@pytest.mark.parametrize("player", [1, 2])
+def test_no_candidate_nearby_falls_back_to_whole_board(lib, player):
+    """候選只取 5x5 內有子的空格；一個都沒有時仍要回傳盤內的合法手，不是 (-1, -1)。"""
+    bm = lib.getBoardMax()
+    b = ((ctypes.c_int * bm) * bm)()
+    lib.initTranspositionTable()
+    bx, by = ctypes.c_int(-9), ctypes.c_int(-9)
+    lib.aiRound(ctypes.byref(b), player, 9, ctypes.byref(bx), ctypes.byref(by))   # 第 9 手不走開局分支
+    assert 0 <= bx.value < bm and 0 <= by.value < bm

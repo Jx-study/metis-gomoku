@@ -6,13 +6,22 @@ extern HashEntry transpositionTable[TABLE_SIZE];
 extern unsigned long long zobristTable[BOARD_MAX][BOARD_MAX][2];
 extern unsigned long long currentZobristKey;
 
-// 對外入口：Python 端遊戲啟動與重新開始各呼叫一次，不是 C 內部呼叫
+// 對外入口：由 Python 端在遊戲啟動時呼叫，不是 C 內部呼叫
 void initZobristTable(void);
-void initTranspositionTable(void);
+
+// 只清置換表
+// 對外的 initTranspositionTable 在 search.c
+// 會連同其他搜索狀態一起清
+void clearHashTable(void);
 
 unsigned long long computeZobristKey(int board[BOARD_MAX][BOARD_MAX]);
-HashEntry* lookupHashEntry(unsigned long long zobristKey);
 void updateZobristKey(int x, int y, int player);
-void storeHashEntry(unsigned long long zobristKey, int depth, int score, char flag, int bestX, int bestY);
+
+// currentZobristKey 只含棋子，再加上行棋方才能當局面的 key
+unsigned long long positionKey(int player);
+
+/* 找不到時回傳 NULL */
+HashEntry* lookupHashEntry(unsigned long long key);
+void storeHashEntry(unsigned long long key, int depth, int score, int flag, int move);
 
 #endif

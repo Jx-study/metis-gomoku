@@ -28,7 +28,7 @@ static const int DIR_Y[4] = {0, 1, 1, 1};
 static uint8_t codeOf[16];                        // 線上的 4 位元 -> 棋型碼
 static uint64_t accWeight[2][16];                 // [方][線上的 4 位元] -> acc 的增量
 static uint64_t segTable[1 << (BOARD_MAX + 1)];   // [1 << 長度 | 己方棋子] -> 整段各格的棋型
-static struct { int start, len; } lineInfo[FB_LINES];
+static struct { int start, len, step; } lineInfo[FB_LINES];
 static uint8_t cellLine[FB_CELLS][4];             // [格][方向] -> 線編號
 static uint8_t cellPos[FB_CELLS][4];              // [格][方向] -> 線上位置
 
@@ -113,13 +113,11 @@ static void initAccWeight(void) {
     for (int k = 0; k < 16; k++) {
         int code = (k == TWIN_NIBBLE) ? JUMP_LIVE_FOUR : k;
         uint64_t a = (uint64_t)value[code];
-        switch (code) {
-            case 5: a += F_FIVE; break;
-            case 4: a += F_LIVE4; break;
-            case 8: case 10: case 12: a += F_FOUR; break;
-            case 3: case 9: case 11: case 13: a += F_THREE; break;
-            case 7: case 14: a += F_BLOCK3; break;
-        }
+        if (code == 5) a += F_FIVE;
+        else if (code == 4) a += F_LIVE4;
+        else if (isFourCode(code)) a += F_FOUR;
+        else if (isThreeCode(code)) a += F_THREE;
+        else if (code == 7 || code == 14) a += F_BLOCK3;
         if (k == TWIN_NIBBLE) a += F_TWIN4;
         codeOf[k] = (uint8_t)code;
         accWeight[0][k] = a + (code == 15 ? F_OVER : 0);
@@ -145,6 +143,7 @@ static void initLines(void) {
             }
             lineInfo[lines].start = c;
             lineInfo[lines].len = n;
+            lineInfo[lines].step = STEP[d];
             lines++;
         }
     }
@@ -381,12 +380,91 @@ int fbListCells(const FastBoard *b, int p, int first, int last, uint8_t cells[FB
     return n;
 }
 
+int fbFirstCell(const FastBoard *b, int p, int cls) {
+    for (int i = 0; i < 4; i++) {
+        uint64_t w = b->set[p][cls].w[i];
+        if (w) return i * 64 + __builtin_ctzll(w);
+    }
+    return -1;
+}
+
+bool fbMakesTwoFives(const FastBoard *b, int c, int player) {
+    uint64_t a = b->acc[c][player - 1];
+    return HAS(a, F_LIVE4) || HAS(a, F_TWIN4) || FIELD(a, F_FOUR) >= 2;
+}
+
+bool fbMakesThree(const FastBoard *b, int c, int player) {
+    return HAS(b->acc[c][player - 1], F_THREE);
+}
+
+int fbListFourLines(const FastBoard *b, int c, int player, uint8_t cells[FB_FOUR_LINE_CELLS]) {
+    int n = 0;
+    for (int d = 0; d < 4; d++) {
+        if (!isFourCode(b->code[c][d][player - 1])) continue;
+        int pos = cellPos[c][d], len = lineInfo[cellLine[c][d]].len;
+        for (int i = pos - 5; i <= pos + 5; i++) {
+            if (i == pos || i < 0 || i >= len) continue;
+            int k = c + (i - pos) * STEP[d];
+            if (b->cell[k] == 0) cells[n++] = (uint8_t)k;
+        }
+    }
+    return n;
+}
+
+// 不到四子的線不可能有長連型的四
+static inline bool hasFourStones(int stones) {
+    stones &= stones - 1;
+    stones &= stones - 1;
+    return (stones & (stones - 1)) != 0;
+}
+
+// 連續六格沒有黑子且恰有四顆白子時，兩個空格互為落子點與成五點
+FbSet fbOverlineFours(const FastBoard *b) {
+    FbSet found = {{0}};
+    for (int l = 0; l < FB_LINES; l++) {
+        int white = b->mask[l][1];
+        if (!hasFourStones(white)) continue;
+        // starts 的位元 i 表示從 i 起的六格都沒有黑子
+        int open = ~b->mask[l][0] & ((1 << lineInfo[l].len) - 1);
+        int pairs = open & open >> 1;
+        int starts = pairs & pairs >> 2 & pairs >> 4;
+        for (; starts; starts &= starts - 1) {
+            int empty = (63 << __builtin_ctz((unsigned)starts)) & ~white;
+            int second = empty & (empty - 1);
+            if (second == 0 || (second & (second - 1)) != 0) continue;
+            for (; empty; empty &= empty - 1) {
+                int c = lineInfo[l].start + __builtin_ctz((unsigned)empty) * lineInfo[l].step;
+                found.w[c >> 6] |= 1ULL << (c & 63);
+            }
+        }
+    }
+    return found;
+}
+
+int fbListFours(const FastBoard *b, int player, uint8_t cells[FB_CELLS]) {
+    int n = fbListCells(b, player - 1, FB_LIVE_FOUR, FB_FOUR, cells);
+    if (player == 1) return n;
+    FbSet overline = fbOverlineFours(b);
+    for (int i = 0; i < 4; i++) {
+        uint64_t w = overline.w[i];
+        if (w == 0) continue;
+        for (int k = FB_LIVE_FOUR; k <= FB_FOUR; k++) w &= ~b->set[1][k].w[i];
+        for (; w; w &= w - 1) cells[n++] = (uint8_t)(i * 64 + __builtin_ctzll(w));
+    }
+    return n;
+}
+
 int fbThreatFlags(const FastBoard *b, int p) {
     int flags = 0;
     for (int k = FB_FIVE; k < FB_CLASSES; k++) {
         if (b->counts.setCount[p][k] > 0) flags |= 1 << (k - 1);
     }
     return flags;
+}
+
+int fbEvaluate(const FastBoard *b, int player) {
+    int score = threatWeight[player - 1][fbThreatFlags(b, 0)][fbThreatFlags(b, 1)];
+    return score + b->counts.evalSum[player - 1];
 }
 
 bool fbWon(const FastBoard *b, int player) {
@@ -441,9 +519,7 @@ int fbJudge(FastBoard *b, int c, int player) {
         int advance = 0;
         fbPlace(b, c, 1);
         for (int d = 0; d < 4 && advance < 2; d++) {
-            int code = b->code[c][d][0];
-            if (code != 3 && code != 9 && code != 11 && code != 13) continue;
-            if (canAdvance(b, c, d)) advance++;
+            if (isThreeCode(b->code[c][d][0]) && canAdvance(b, c, d)) advance++;
         }
         fbRemove(b, c);
         if (advance >= 2) return -3;
@@ -453,22 +529,45 @@ int fbJudge(FastBoard *b, int c, int player) {
     return 1;
 }
 
-int fbGenMoves(FastBoard *b, int player, Move *moves) {
+// 白子解除推進點的禁手後，原本不算的三會變成真的三
+// 四與長連不會因白子增加，所以只有三三可能成立
+int fbListFoulMakers(FastBoard *b, int c, uint8_t cells[FB_CELLS]) {
+    if (FIELD(b->acc[c][0], F_THREE) < 2) return 0;
+    int n = 0;
+    for (int k = 0; k < FB_CELLS; k++) {
+        if (b->cell[k] != 0 || k == c) continue;
+        fbPlace(b, k, 2);
+        if (fbJudge(b, c, 1) < 1) cells[n++] = (uint8_t)k;
+        fbRemove(b, k);
+    }
+    return n;
+}
+
+int fbListLegal(FastBoard *b, int player, uint8_t cells[FB_CELLS]) {
     uint16_t rows[BOARD_MAX];
     nearRows(b, rows);
     int n = 0;
     for (int y = 0; y < BOARD_MAX; y++) {
         for (unsigned int r = rows[y]; r; r &= r - 1) {
-            int x = __builtin_ctz(r), c = y * BOARD_MAX + x;
+            int c = y * BOARD_MAX + __builtin_ctz(r);
             if (player == 1) {
                 // 沒有四與長連，三又少於兩個時不可能是禁手
                 uint64_t a = b->acc[c][0];
                 bool suspect = HAS(a, F_OVER) || HAS(a, F_LIVE4) || HAS(a, F_FOUR) || FIELD(a, F_THREE) >= 2;
                 if (suspect && fbJudge(b, c, 1) < 1) continue;
             }
-            int score = fbScore(b, c, player);
-            if (score != 0) moves[n++] = (Move){x, y, score};
+            cells[n++] = (uint8_t)c;
         }
+    }
+    return n;
+}
+
+int fbGenMoves(FastBoard *b, int player, Move *moves) {
+    uint8_t cells[FB_CELLS];
+    int legal = fbListLegal(b, player, cells), n = 0;
+    for (int i = 0; i < legal; i++) {
+        int c = cells[i], score = fbScore(b, c, player);
+        if (score != 0) moves[n++] = (Move){c % BOARD_MAX, c / BOARD_MAX, score};
     }
     return n;
 }

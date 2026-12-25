@@ -99,17 +99,16 @@ gcc -O2 -I lib -shared -fPIC -o ai.dll lib/zobrist.c lib/pattern.c lib/fastboard
 
 ### 搜索流程
 
-```
-genMoves() + selectTopMoves()   產生並排序候選走法
-        │
-        ▼
-vcfFindWin()                    連續衝四算殺，找到強制勝直接回傳
-        │
-        ▼
-miniMax()                       迭代加深 Alpha-Beta
-        │
-        ▼
-evaluate()                      靜態評估，結果存入 Zobrist 置換表
+```mermaid
+flowchart TD
+    A["輪到 AI"] --> F{"有不必搜索的手？<br/>成五、擋五、<br/>必勝的四、連續衝四"}
+    F -- "有" --> R["落子"]
+    F -- "沒有" --> G["產生候選並排序"]
+    G --> M["miniMax：迭代加深 Alpha-Beta"]
+    M -- "搜到底" --> E["靜態評估與葉節點算殺"]
+    E -- "分數" --> M
+    M <-- "查詢與寫入" --> T[("置換表")]
+    M -- "達到節點上限或勝負已定" --> R
 ```
 
 ### 技術要點
@@ -117,7 +116,7 @@ evaluate()                      靜態評估，結果存入 Zobrist 置換表
 | 項目 | 實作 |
 |---|---|
 | 搜索 | MiniMax + Alpha-Beta 剪枝，迭代加深；白棋深度 9、黑棋 10，開局前八手各減 2 |
-| 算殺 | `vcfFindWin()` 連續衝四搜索 |
+| 算殺 | `vcfRootMate()` 連續衝四搜索 |
 | 置換表 | Zobrist 雜湊，2^20 個 entry，always-replace |
 | 走法排序 | `genMoves()` 產生並評分，`selectTopMoves()` 選出要搜索的候選 |
 | 棋型識別 | 預建 3^10 棋型查表，`checkLine()` 查表分類成 14 種棋型 |

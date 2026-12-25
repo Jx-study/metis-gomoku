@@ -101,17 +101,16 @@ See the [Taiwan Renju Association guide](https://587.renju.org.tw/teach/teach018
 
 ### Search pipeline
 
-```
-genMoves() + selectTopMoves()   generate and order candidate moves
-        │
-        ▼
-vcfFindWin()                    VCF threat search, return a forced win immediately
-        │
-        ▼
-miniMax()                       iterative-deepening Alpha-Beta
-        │
-        ▼
-evaluate()                      static evaluation, cached in the Zobrist table
+```mermaid
+flowchart TD
+    A["AI to move"] --> F{"Move that needs no search?<br/>five, block a five,<br/>winning four, VCF"}
+    F -- "yes" --> R["Play the move"]
+    F -- "no" --> G["Generate and order candidates"]
+    G --> M["miniMax: iterative-deepening Alpha-Beta"]
+    M -- "leaf" --> E["Static evaluation and leaf VCF"]
+    E -- "score" --> M
+    M <-- "probe and store" --> T[("Transposition table")]
+    M -- "node limit reached or result decided" --> R
 ```
 
 ### Techniques
@@ -119,7 +118,7 @@ evaluate()                      static evaluation, cached in the Zobrist table
 | Area | Implementation |
 |---|---|
 | Search | MiniMax + Alpha-Beta pruning with iterative deepening; depth 9 for White, 10 for Black, minus 2 during the first eight moves |
-| Threat search | `vcfFindWin()` continuous-four (VCF) search |
+| Threat search | `vcfRootMate()` continuous-four (VCF) search |
 | Transposition table | Zobrist hashing, 2^20 entries, always-replace |
 | Move ordering | `genMoves()` generates and scores candidates; `selectTopMoves()` picks the ones to search |
 | Pattern recognition | Precomputed 3^10 pattern table; `checkLine()` classifies 14 pattern types by lookup |

@@ -1,154 +1,115 @@
-#include <stdlib.h>
+#include <string.h>
 
 #include "vcf.h"
 #include "boardstate.h"
-#include "lines.h"
-#include "movegen.h"
 #include "zobrist.h"
 
 // VCF：連續衝四的強制勝搜索
-// 守方應手唯一（擋成五點），樹極窄，故能搜得比主搜索 7 層深很多。
-// 只算衝四／活四，不含應手不唯一的活三（那是 VCT）；守方擋出反四則放棄該線；
-// 守方已有成五點則衝四救不了，寧可漏殺，不可誤判必勝
+// 守方的應手唯一（擋成五點），樹極窄，少量節點就能搜得很深
+// 只算衝四與活四，不含應手不唯一的活三；寧可漏殺，不可誤判必勝
 
-// 直接數成五點而非用 checkLine 分類：恰 1 個是衝四，2 個以上是活四
-// 與 judgeMove 共用同一套判定，避免規則漂移
+#define ROOT_MAX_NODES 10000      // 根節點算殺的節點預算
+#define MATE_MAX_FOURS 12         // 攻方衝四次數上限
+#define NO_MATE_SIZE (1 << 16)
 
-#define VCF_MAX_PLY 16        // 攻方著手數上限（= 最多算 8 連沖）
-#define VCF_MAX_NODES 10000   // 節點預算：算殺樹窄是常態不是保證，仍需防爆炸
-#define VCF_MAX_FIVE_PTS 8
+enum { MATE_UNKNOWN = -1, MATE_NONE = 0 };   // 沒有搜完、證明無解
 
-static long long vcfNodes = 0;
-static long long vcfLimit = VCF_MAX_NODES;  // 葉節點入口會暫時調低
+static long long vcfNodes = 0;    // 最近一次根節點算殺
 
-// 根節點算殺已證明無解的盤面，衝四換順序走到同一盤面時不重算
-// key 只含算殺途中新增的棋子，key 相同則層數相同
-#define VCF_FAIL_SIZE (1 << 15)
-static struct { unsigned long long key; unsigned int gen; } vcfFails[VCF_FAIL_SIZE];
-static unsigned int vcfGen = 0;  // 每次根節點算殺加一，舊記錄即失效
+// 已證明無解的局面，跨手沿用；衝四換順序走到同一盤面時不重算
+static unsigned long long noMateKeys[NO_MATE_SIZE];
 
-// 列出 player 落子即成五的空點，回傳總數（可能多於寫入 pts 的數量）
-static int listFivePoints(int player, int pts[][2], int maxPts) {
-    uint8_t cells[FB_CELLS];
-    int n = fbListCells(&fastBoard, player - 1, FB_FIVE, FB_FIVE, cells);
-    for (int i = 0; i < n && i < maxPts; i++) {
-        pts[i][0] = cells[i] % BOARD_MAX;
-        pts[i][1] = cells[i] / BOARD_MAX;
-    }
-    return n;
-}
+void clearVcfTable(void) { memset(noMateKeys, 0, sizeof(noMateKeys)); }
 
-// 列舉 player 的成四著法（含直接成五），依威脅程度降冪排序
-static int listFourMoves(int board[BOARD_MAX][BOARD_MAX], int player, Move *moves) {
-    uint8_t cells[FB_CELLS];
-    int found = fbListCells(&fastBoard, player - 1, FB_FIVE, FB_FOUR, cells);
-    int n = 0;
-    for (int i = 0; i < found; i++) {
-        int x = cells[i] % BOARD_MAX, y = cells[i] / BOARD_MAX;
-        int verdict = judgeMove(board, x, y, player);
-        if (verdict < 1) continue;   // 黑棋禁手點不能當攻擊手段
-        if (verdict == 2) {          // 直接成五
-            moves[n++] = (Move){x, y, 1000000};
-            continue;
-        }
-        int line[16] = {0};
-        checkLine(board, x, y, player, line);
-        bool live = line[4] || line[10];
-        moves[n++] = (Move){x, y, live ? 100000 : 10000};   // 活四、衝四
-    }
-    qsort(moves, n, sizeof(Move), Big_Small);
-    return n;
-}
+static int mateSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int fours, int only, int *budget, int *first);
 
-// attacker 是否有連續衝四強制勝；是則回傳 1 並寫入首手 *wx,*wy
-static int vcfSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int ply, unsigned long long key,
-                     int minX, int maxX, int minY, int maxY, int *wx, int *wy) {
-    if (ply > VCF_MAX_PLY) return 0;
-    // key 為 0 是起始盤面或未建 Zobrist 表
-    bool useFails = key != 0 && vcfLimit == VCF_MAX_NODES;
-    int slot = (int)(key & (VCF_FAIL_SIZE - 1));
-    if (useFails && vcfFails[slot].gen == vcfGen && vcfFails[slot].key == key) return 0;
-    if (++vcfNodes > vcfLimit) return 0;
-
+/* 攻方剛衝四後的結果：必勝時為含這一手的手數，否則為 MATE_NONE 或 MATE_UNKNOWN */
+static int mateAfterFour(int board[BOARD_MAX][BOARD_MAX], int attacker, int fours, int *budget) {
     int defender = 3 - attacker;
-    Move moves[BOARD_MAX * BOARD_MAX];
-    int n = listFourMoves(board, attacker, moves);
+    int fives = fastBoard.counts.setCount[attacker - 1][FB_FIVE];
+    // 沒有成五威脅，或守方能搶先成五
+    if (fives == 0 || fastBoard.counts.setCount[defender - 1][FB_FIVE] > 0) return MATE_NONE;
+    if (fives >= 2) return 3;
+    int block = fbFirstCell(&fastBoard, attacker - 1, FB_FIVE);
+    if (fbJudge(&fastBoard, block, defender) < 1) return 3;   // 黑棋擋在禁手點
 
+    // 唯一的成五點被擋住，攻方這時沒有成五點
+    playStone(board, block, defender);
+    int counter = fastBoard.counts.setCount[defender - 1][FB_FIVE];
+    int mate = MATE_NONE;
+    if (counter <= 1) {
+        // 守方反四時，攻方下一手只能擋在那一格
+        int only = counter == 1 ? fbFirstCell(&fastBoard, defender - 1, FB_FIVE) : -1;
+        int next;
+        mate = mateSearch(board, attacker, fours - 1, only, budget, &next);
+        if (mate > 0) mate += 2;
+    }
+    takeBack(board, block, defender);
+    return mate;
+}
+
+// only 不是 -1 時攻方只能下在該格；回傳值同 mateAfterFour
+static int mateSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int fours, int only, int *budget, int *first) {
+    unsigned long long key = positionKey(attacker);
+    if (noMateKeys[key & (NO_MATE_SIZE - 1)] == key) return MATE_NONE;
+    if (fours <= 0) return MATE_UNKNOWN;
+    if (*budget <= 0) {
+        *budget = -1;   // 標記還需要節點，與剛好用完區分
+        return MATE_UNKNOWN;
+    }
+    (*budget)--;
+
+    uint8_t cells[FB_CELLS];
+    int n = fbListFours(&fastBoard, attacker, cells);
+    bool complete = true;
     for (int i = 0; i < n; i++) {
-        int x = moves[i].x, y = moves[i].y;
-        if (judgeMove(board, x, y, attacker) == 2) {   // 直接成五，不必再算
-            *wx = x; *wy = y;
-            return 1;
+        int c = cells[i];
+        if (only >= 0 && c != only) continue;
+        if (fbJudge(&fastBoard, c, attacker) < 1) continue;
+        playStone(board, c, attacker);
+        int mate = mateAfterFour(board, attacker, fours, budget);
+        takeBack(board, c, attacker);
+        if (mate > 0) {
+            *first = c;
+            return mate;
         }
-
-        placeStone(board, x, y, attacker);
-        int pts[VCF_MAX_FIVE_PTS][2];
-        int atkN = listFivePoints(attacker, pts, VCF_MAX_FIVE_PTS);
-        if (atkN == 0) { removeStone(board, x, y); continue; }  // 沒造成成五威脅 -> 不具強制性
-
-        // 守方當下已能成五：他搶先落子就贏了，攻方的衝四救不回來
-        int defPts[VCF_MAX_FIVE_PTS][2];
-        if (listFivePoints(defender, defPts, VCF_MAX_FIVE_PTS) > 0) {
-            removeStone(board, x, y);
-            continue;
-        }
-
-        if (atkN >= 2) {   // 活四：守方擋一點，攻方下另一點即成五
-            removeStone(board, x, y);
-            *wx = x; *wy = y;
-            return 1;
-        }
-
-        int bx = pts[0][0], by = pts[0][1];   // 衝四：守方唯一擋點
-        if (judgeMove(board, bx, by, defender) < 0) {   // 守方是黑棋且該點是禁手 -> 擋不了
-            removeStone(board, x, y);
-            *wx = x; *wy = y;
-            return 1;
-        }
-
-        placeStone(board, bx, by, defender);
-        // 反四：守方的擋子同時做出自己的四，攻方必須回應，保守放棄此線
-        int counterFour = listFivePoints(defender, defPts, VCF_MAX_FIVE_PTS);
-        int win = 0;
-        if (counterFour == 0) {
-            int nx, ny;
-            win = vcfSearch(board, attacker, ply + 2,
-                            key ^ zobristTable[y][x][attacker - 1] ^ zobristTable[by][bx][defender - 1], minX, maxX, minY, maxY, &nx, &ny);
-        }
-        removeStone(board, bx, by);
-        removeStone(board, x, y);
-
-        if (win) { *wx = x; *wy = y; return 1; }
-        // 葉節點的節點數計入搜索上限，超出預算後不可再展開
-        if (vcfLimit < VCF_MAX_NODES && vcfNodes > vcfLimit) return 0;
+        if (mate == MATE_UNKNOWN) complete = false;
     }
-    // 預算用完時沒有搜完，不算證明無解
-    if (useFails && vcfNodes <= vcfLimit) {
-        vcfFails[slot].key = key;
-        vcfFails[slot].gen = vcfGen;
+    if (!complete) return MATE_UNKNOWN;
+    noMateKeys[key & (NO_MATE_SIZE - 1)] = key;
+    return MATE_NONE;
+}
+
+// 先看計數，沒有棋型碼的四才為白棋掃描長連型
+static bool hasFourMove(int attacker) {
+    for (int k = FB_LIVE_FOUR; k <= FB_FOUR; k++) {
+        if (fastBoard.counts.setCount[attacker - 1][k] > 0) return true;
     }
-    return 0;
+    if (attacker == 1) return false;
+    FbSet overline = fbOverlineFours(&fastBoard);
+    return (overline.w[0] | overline.w[1] | overline.w[2] | overline.w[3]) != 0;
 }
 
-// 根節點入口：重置節點預算後開跑
-int vcfFindWin(int board[BOARD_MAX][BOARD_MAX], int attacker,
-               int minX, int maxX, int minY, int maxY, int *wx, int *wy) {
-    vcfNodes = 0;
-    vcfGen++;
-    return vcfSearch(board, attacker, 1, 0, minX, maxX, minY, maxY, wx, wy);
+static int findMate(int board[BOARD_MAX][BOARD_MAX], int attacker, int budget, int *first, int *used) {
+    *used = 0;
+    if (!hasFourMove(attacker)) return 0;
+    int left = budget;
+    int mate = mateSearch(board, attacker, MATE_MAX_FOURS, -1, &left, first);
+    *used = budget - left;
+    return mate > 0 ? mate : 0;
 }
 
-// 葉節點入口：換上自己的計數與預算，結束後還原根節點的計數
-int vcfLeafWin(int board[BOARD_MAX][BOARD_MAX], int attacker, int budget,
-               int minX, int maxX, int minY, int maxY, int *wx, int *wy, int *used) {
-    long long rootNodes = vcfNodes;
-    vcfNodes = 0;
-    vcfLimit = budget;
-    int found = vcfSearch(board, attacker, 1, 0, minX, maxX, minY, maxY, wx, wy);
-    *used = (int)vcfNodes;
-    vcfNodes = rootNodes;
-    vcfLimit = VCF_MAX_NODES;
-    return found;
+int vcfRootMate(int board[BOARD_MAX][BOARD_MAX], int attacker, int *first) {
+    int used;
+    int mate = findMate(board, attacker, ROOT_MAX_NODES, first, &used);
+    vcfNodes = used > ROOT_MAX_NODES ? ROOT_MAX_NODES : used;
+    return mate;
 }
 
+int vcfLeafMate(int board[BOARD_MAX][BOARD_MAX], int attacker, int budget, int *used) {
+    int first;
+    return findMate(board, attacker, budget, &first, used);
+}
+
+void resetVcfNodes(void) { vcfNodes = 0; }
 long long getVcfNodes(void) { return vcfNodes; }

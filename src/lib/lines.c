@@ -165,7 +165,7 @@ int judgeMove(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player) {
                 int cellsT[11];
                 loadWindow(board, x, y, dxT[i], dyT[i], player, cellsT);
                 int code = classifyWindow(cellsT);
-                if (code != 3 && code != 9 && code != 11 && code != 13) continue;
+                if (!isThreeCode(code)) continue;
                 int spotX[2], spotY[2];
                 int n = threeSpotsInDirection(board, x, y, dxT[i], dyT[i], player, spotX, spotY);
                 for (int k = 0; k < n; k++) {

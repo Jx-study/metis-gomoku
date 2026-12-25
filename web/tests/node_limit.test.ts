@@ -11,14 +11,22 @@ afterEach(() => { vi.unstubAllGlobals() })
 it('超過上限就停止搜索，reset 不會清掉上限', async () => {
   const mod = await createEngine()
   const engine = new WasmEngine(mod)
-  engine.setNodeLimit(1000)
-  engine.handle({ type: 'reset' })
   const board = Array.from({ length: engine.boardMax }, () => new Array<number>(engine.boardMax).fill(0))
   const c = Math.floor(engine.boardMax / 2)
   const stones = [[0, 0], [1, 1], [-2, 1], [2, -1], [-1, 3], [3, -2], [-3, -2], [1, 4]]
   stones.forEach(([dx, dy], i) => { board[c + dy][c + dx] = i % 2 + 1 })
-  engine.handle({ type: 'aiMove', board, ai: 1, roundCounter: 9 })
-  expect(mod._getSearchNodes()).toBe(1001n)
+  // 用掉六成上限後不再加深，節點數可能低於上限；中途停止時恰好是上限加一
+  let stopped = 0
+  for (let limit = 100n; limit <= 2000n; limit += 100n) {
+    engine.setNodeLimit(Number(limit))
+    engine.handle({ type: 'reset' })
+    engine.handle({ type: 'aiMove', board, ai: 1, roundCounter: 9 })
+    const nodes = mod._getSearchNodes()
+    expect(nodes).toBeGreaterThan(0n)
+    expect(nodes).toBeLessThanOrEqual(limit + 1n)
+    if (nodes === limit + 1n) stopped++
+  }
+  expect(stopped).toBeGreaterThan(0)
 })
 
 it('Worker 在回報 ready 之前設定上限', async () => {

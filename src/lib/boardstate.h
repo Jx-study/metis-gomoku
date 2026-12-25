@@ -20,4 +20,8 @@ void rebuildBoardState(int board[BOARD_MAX][BOARD_MAX]);
 void placeStone(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player);
 void removeStone(int board[BOARD_MAX][BOARD_MAX], int x, int y);
 
+// 主搜索用，以格號落子/撤銷，一併更新 currentZobristKey
+void playStone(int board[BOARD_MAX][BOARD_MAX], int c, int player);
+void takeBack(int board[BOARD_MAX][BOARD_MAX], int c, int player);
+
 #endif

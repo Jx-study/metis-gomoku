@@ -1,117 +1,37 @@
-"""節點數上限（search.c）：上限 0 不改變搜索；設上限後節點數封頂，回傳的仍是合法走法。
+"""節點數上限（search.c）：上限 0 以層數封頂；設上限後節點數封頂，回傳的仍是合法走法。
 
-節點數是 miniMax 的呼叫次數，確定性指標。每次搜索前先清置換表，結果不受前一個測試影響。
+節點數是確定性指標，含 miniMax、葉節點算殺與沒有化解威脅的應手。
+用掉上限的六成後不再加深，所以搜索可能停在上限以下，也可能在某一層中途停止。
+每次搜索前先清搜索狀態，結果不受前一個測試影響。
 這顆 dll 與同一程序的其他測試共用，fixture 結束時把上限設回 0。
 
 需要先編譯共享庫（cd src && python utils/build.py），找不到時整個模組會被 skip。
 """
 import ctypes
 import os
-import platform
+import re
 
 import pytest
 
-SRC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_EXT = {"Windows": "dll", "Darwin": "dylib"}.get(platform.system(), "so")
-LIB_PATH = os.path.join(SRC_DIR, f"ai.{_EXT}")
+from search_engine import (BLACK, DECIDED_SCORE, HASH_EXACT, HASH_LOWER, HASH_UPPER, LADDER, LIB_PATH, MATE_SCORE,
+                           QUIET_8, QUIET_BLACK, QUIET_WHITE, ROUND, SRC_DIR, WHITE, Engine, parse_rows)
 
 pytestmark = pytest.mark.skipif(
     not os.path.exists(LIB_PATH),
     reason=f"{os.path.basename(LIB_PATH)} 未編譯；先執行 cd src && python utils/build.py",
 )
 
-BLACK, WHITE = 1, 2
-
-# 與 _bench/lib/positions.py 的 quiet-8 相同：沒有立即勝著，一定進主搜索
-QUIET_8 = [(0, 0, BLACK), (1, 1, WHITE), (-2, 1, BLACK), (2, -1, WHITE),
-           (-1, 3, BLACK), (3, -2, WHITE), (-3, -2, BLACK), (1, 4, WHITE)]
-
-# 與 test_vcf.py 的 LADDER 相同：白棋有兩手連殺
-LADDER = [
-    (-2, 0, WHITE), (-1, 0, WHITE), (0, 0, WHITE),
-    (1, 1, WHITE), (1, 2, WHITE),
-    (-3, 0, BLACK),
-    (5, 4, BLACK), (6, 4, BLACK), (5, 5, BLACK), (6, 5, BLACK),
-]
-
-# 前八手深度減 2，用第 8 手縮短搜索時間；aiRound 不檢查手數奇偶
-ROUND = 8
-
-# QUIET_8 換成黑棋先行的盤面，黑棋的目標深度是偶數
-QUIET_BLACK = QUIET_8 + [(4, 2, BLACK), (-4, -3, WHITE)]
-
-
-class Move(ctypes.Structure):
-    _fields_ = [("x", ctypes.c_int), ("y", ctypes.c_int), ("score", ctypes.c_int)]
-
-
-class _Engine:
-    def __init__(self, lib):
-        self.lib = lib
-        lib.getBoardMax.restype = ctypes.c_int
-        self.bm = lib.getBoardMax()
-        self.board_t = (ctypes.c_int * self.bm) * self.bm
-        board_p = ctypes.POINTER(self.board_t)
-        lib.aiRound.restype = None
-        lib.aiRound.argtypes = [board_p, ctypes.c_int, ctypes.c_int,
-                                ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
-        lib.setNodeLimit.restype = None
-        lib.setNodeLimit.argtypes = [ctypes.c_longlong]
-        lib.getNodeLimit.restype = ctypes.c_longlong
-        lib.getSearchNodes.restype = ctypes.c_longlong
-        lib.getSearchDepth.restype = ctypes.c_int
-        lib.initZobristTable.restype = None
-        lib.initTranspositionTable.restype = None
-        lib.getBounds.restype = None
-        lib.getBounds.argtypes = [board_p] + [ctypes.POINTER(ctypes.c_int)] * 4
-        lib.sortMoves.restype = None
-        lib.sortMoves.argtypes = [board_p, ctypes.POINTER(Move * (self.bm * self.bm)),
-                                  ctypes.POINTER(ctypes.c_int)] + [ctypes.c_int] * 5
-        lib.initZobristTable()
-
-    def board(self, offsets):
-        b = self.board_t()
-        m = self.bm // 2
-        for dx, dy, colour in offsets:
-            b[m + dy][m + dx] = colour
-        return b
-
-    def search(self, offsets, player, limit):
-        """回傳 ((x, y), 節點數, 盤面是否與呼叫前相同, 呼叫前的盤面)。"""
-        self.lib.setNodeLimit(limit)
-        self.lib.initTranspositionTable()
-        b = self.board(offsets)
-        before = [list(row) for row in b]
-        bx, by = ctypes.c_int(-1), ctypes.c_int(-1)
-        self.lib.aiRound(ctypes.byref(b), player, ROUND, ctypes.byref(bx), ctypes.byref(by))
-        after = [list(row) for row in b]
-        return (bx.value, by.value), self.lib.getSearchNodes(), before == after, before
-
-    def top_candidate(self, offsets, player):
-        b = self.board(offsets)
-        bounds = [ctypes.c_int() for _ in range(4)]
-        self.lib.getBounds(ctypes.byref(b), *(ctypes.byref(v) for v in bounds))
-        moves = (Move * (self.bm * self.bm))()
-        count = ctypes.c_int(0)
-        self.lib.sortMoves(ctypes.byref(b), moves, ctypes.byref(count),
-                           *(v.value for v in bounds), player)
-        assert count.value > 1, "盤面要有兩個以上的候選，否則測不出中止"
-        return moves[0].x, moves[0].y
-
-
 @pytest.fixture(scope="module")
 def engine():
     lib = ctypes.CDLL(LIB_PATH)
-    eng = _Engine(lib)
-    yield eng
+    yield Engine(lib)
     lib.setNodeLimit(0)
 
 
-@pytest.fixture(scope="module")
-def unlimited(engine):
-    """quiet-8 不限節點數的結果：(走法, 節點數)。"""
-    move, nodes, _, _ = engine.search(QUIET_8, WHITE, 0)
-    return move, nodes
+def assert_legal(engine, board, move, player):
+    x, y = move
+    assert 0 <= x < engine.bm and 0 <= y < engine.bm and board[y][x] == 0
+    assert engine.lib.judgeMove(ctypes.byref(engine.board_t(*map(tuple, board))), x, y, player) >= 1
 
 
 def test_negative_limit_means_unlimited(engine):
@@ -119,31 +39,217 @@ def test_negative_limit_means_unlimited(engine):
     assert engine.lib.getNodeLimit() == 0
 
 
-def test_zero_and_huge_limit_search_identically(engine, unlimited):
-    move, nodes, _, _ = engine.search(QUIET_8, WHITE, 10 ** 12)
-    assert (move, nodes) == unlimited
+def max_depth():
+    with open(os.path.join(SRC_DIR, "lib", "types.h"), encoding="utf-8") as f:
+        return int(re.search(r"#define MAX_DEPTH (\d+)", f.read())[1])
 
 
-def test_limit_caps_node_count_exactly(engine, unlimited):
-    """觸發停止的那個節點計入，之後不再展開任何節點，所以恰好是上限加一。"""
-    _, full = unlimited
-    assert full > 30, f"quiet-8 只搜了 {full} 個節點，測不出封頂"
-    limit = full // 3
-    _, nodes, _, _ = engine.search(QUIET_8, WHITE, limit)
-    assert nodes == limit + 1
-
-
-def test_aborted_search_restores_board(engine, unlimited):
-    _, full = unlimited
-    _, _, unchanged, _ = engine.search(QUIET_8, WHITE, full // 3)
+@pytest.mark.parametrize("offsets,player,expected", [
+    pytest.param(QUIET_WHITE, WHITE, max_depth(), id="white"),
+    pytest.param(QUIET_BLACK, BLACK, max_depth() + 1, id="black"),
+])
+def test_unlimited_search_stops_at_max_depth(engine, offsets, player, expected):
+    """上限 0 以層數封頂；同一個盤面給很大的上限會搜得更深，證明停下來的是層數。"""
+    move, nodes, unchanged, before = engine.search(offsets, player, 0)
+    assert engine.lib.getSearchDepth() == expected
     assert unchanged
+    assert_legal(engine, before, move, player)
+    engine.search(offsets, player, nodes * 4)
+    assert engine.lib.getSearchDepth() > expected
 
 
-def test_aborted_search_returns_legal_move(engine, unlimited):
-    _, full = unlimited
-    (x, y), _, _, before = engine.search(QUIET_8, WHITE, full // 3)
-    assert 0 <= x < engine.bm and 0 <= y < engine.bm
-    assert before[y][x] == 0
+LIMITS = [*range(1, 60), *range(60, 3000, 37)]
+
+
+@pytest.mark.parametrize("offsets,player", [
+    pytest.param(QUIET_WHITE, WHITE, id="white"),
+    pytest.param(QUIET_BLACK, BLACK, id="black"),
+    pytest.param(LADDER, BLACK, id="danger"),
+])
+def test_limited_search_is_capped_and_legal(engine, offsets, player):
+    """任何上限：節點數封頂、盤面還原、走法合法、完成的深度不隨上限變大而減少。"""
+    aborted = finished = last_depth = 0
+    for limit in LIMITS:
+        move, nodes, unchanged, before = engine.search(offsets, player, limit)
+        depth = engine.lib.getSearchDepth()
+        # 觸發停止的節點計入，之後不再展開，所以最多是上限加一
+        assert nodes <= limit + 1
+        aborted += nodes == limit + 1
+        finished += nodes <= limit
+        assert unchanged, f"上限 {limit}"
+        assert_legal(engine, before, move, player)
+        assert depth >= last_depth, f"上限 {limit} 只完成第 {depth} 層，較小的上限完成第 {last_depth} 層"
+        last_depth = depth
+    assert aborted and finished, "中途停止與提早停止要都測到"
+    assert last_depth >= 3
+
+
+# 輪到黑棋；某一層的分數比上一層低很多，窄窗要放寬重搜
+FAIL_LOW = [(3, 0, BLACK), (1, -2, WHITE), (1, 1, BLACK), (0, 0, WHITE), (2, -3, BLACK),
+            (-4, -2, WHITE), (0, 4, BLACK), (-1, 0, WHITE), (-1, 1, BLACK), (-2, 2, WHITE)]
+
+
+@pytest.mark.parametrize("offsets", [
+    pytest.param(QUIET_BLACK, id="quiet"),
+    pytest.param(FAIL_LOW, id="fail-low"),
+])
+def test_aborted_layer_only_moves_on_to_better_moves(engine, offsets):
+    """某一層中途停止時，採用上一層的手，或這一層已搜完且分數確定更高的手。
+
+    已證明必敗的手例外，見 test_aborted_layer_leaves_a_proven_loss。
+
+    上限逐步變大時，同一層內換掉的手不會再出現。採用只有上界的分數時，
+    放寬窗口重搜又會從原本的手開始，結果會來回切換。
+    """
+    moves = {}
+    for limit in range(1, 3000, 3):
+        move, nodes, _, _ = engine.search(offsets, BLACK, limit)
+        if nodes != limit + 1:
+            continue
+        adopted = moves.setdefault(engine.lib.getSearchDepth(), [])
+        if not adopted or adopted[-1] != move:
+            adopted.append(move)
+    assert any(len(adopted) > 1 for adopted in moves.values()), "沒有測到未完成層換手"
+    for depth, adopted in moves.items():
+        assert len(set(adopted)) == len(adopted), f"完成第 {depth} 層之後的中止結果來回切換：{adopted}"
+
+
+ASPIRATION_WINDOW, ASPIRATION_MIN_DEPTH = 1500, 4   # 與 search.c 相同
+
+
+@pytest.mark.parametrize("offsets,player", [
+    pytest.param(FAIL_LOW, BLACK, id="black"),
+    pytest.param(QUIET_WHITE, WHITE, id="white"),
+])
+def test_completed_layer_has_an_exact_score(engine, offsets, player):
+    """分數低於窄窗時要放寬重搜，搜完一層後採用的手才有精確分數，不會只有上界。
+
+    分數從置換表中採用該手之後的局面讀取。
+    """
+    m = engine.bm // 2
+    scores = {}
+    for step in range(80):
+        limit = int(200 * 1.06 ** step)
+        (x, y), nodes, _, _ = engine.search(offsets, player, limit)
+        completed = engine.lib.getSearchDepth()
+        if nodes > limit or completed in scores:
+            continue   # 中途停止時，採用的手不一定來自完成的層
+        entry = engine.hash_entry(offsets + [(x - m, y - m, player)], 3 - player)
+        assert entry is not None and entry.depth == completed - 1
+        assert entry.flag == HASH_EXACT, f"第 {completed} 層的分數只是界"
+        scores[completed] = engine.lib.getSearchScore()
+    assert any(depth >= ASPIRATION_MIN_DEPTH and score <= scores.get(depth - 1, score) - ASPIRATION_WINDOW
+               for depth, score in scores.items()), f"沒有任何一層低於窄窗，要重挑場景：{scores}"
+
+
+@pytest.mark.parametrize("offsets,player", [
+    pytest.param(FAIL_LOW, BLACK, id="black"),
+    pytest.param(QUIET_WHITE, WHITE, id="white"),
+    pytest.param(LADDER, BLACK, id="danger"),
+])
+def test_stored_mate_distance_starts_from_the_position(engine, offsets, player):
+    """置換表的勝負分數以該局面起算，不含它距根節點的手數。
+
+    行棋方取勝的手數必為奇數，落敗必為偶數。
+    兩手內落敗的局面在查表前就返回，所以記錄中的落敗至少四手。
+    只檢查宣稱勝負的記錄；勝的上界與敗的下界沒有宣稱勝負。
+    """
+    engine.search(offsets, player, 20000)
+    entries = engine.decided_entries()
+    wins = {MATE_SCORE - score for score, flag in entries if score > 0 and flag != HASH_UPPER}
+    losses = {MATE_SCORE + score for score, flag in entries if score < 0 and flag != HASH_LOWER}
+    assert wins and losses, "沒有測到勝負分數"
+    assert min(wins) >= 3 and all(n % 2 == 1 for n in wins), sorted(wins)
+    assert min(losses) >= 4 and all(n % 2 == 0 for n in losses), sorted(losses)
+
+
+# 輪到黑棋。根節點先搜 trap，下了之後白棋有連續衝四
+LOST_FIRST_MOVE = {
+    "late-game": dict(rows="""
+        ...............
+        ...............
+        ........O......
+        ...X..X.X......
+        ...OXOOOX..XO..
+        ..XOOXXXXOOX...
+        ..OOX.OOXOXOOX.
+        ..OXX.OXOXXXXO.
+        .XOOXOOXXXXOXO.
+        ..XOXXOOXXOOOOX
+        .XOOOOXOXXXXOO.
+        ......XOXOXOXX.
+        .......OOX.OO..
+        .......XOX..O..
+        ...............
+    """, trap=(1, 7)),
+    "middle-game": dict(rows="""
+        ...............
+        ...............
+        ......XX.......
+        ......OOXX.....
+        ....O..OXOO....
+        ...XOXOOOX.....
+        ..XOO.OXXXXO...
+        .....OXX.......
+        ....X.O........
+        ...............
+        ...............
+        ...............
+        ...............
+        ...............
+        ...............
+    """, trap=(4, 3)),
+}
+
+
+@pytest.mark.parametrize("name", LOST_FIRST_MOVE)
+def test_aborted_layer_leaves_a_proven_loss(engine, name):
+    """第一手已證明必敗、其他手還沒搜完就用完節點時，改下還沒證明必敗的手。
+
+    改選的手沒有搜過，分數退回上一個完成層，據此與搜過才換的手區分。
+    必敗以 vcfProbe 另外確認，不依賴主搜索。
+    """
+    if engine.bm != 15:
+        pytest.skip("場景以 15 路棋盤撰寫")
+    offsets, trap = parse_rows(LOST_FIRST_MOVE[name]["rows"]), LOST_FIRST_MOVE[name]["trap"]
+
+    def white_wins_after(move):
+        return engine.probe(offsets + [(move[0] - 7, move[1] - 7, BLACK)], WHITE)[0]
+
+    assert white_wins_after(trap), "場景擺錯：trap 沒有輸"
+    layer_start = {}   # 完成的層數 -> 剛開始搜下一層時的手與分數
+    replaced = set()
+    for limit in range(1, 700, 5):
+        move, nodes, _, before = engine.search(offsets, BLACK, limit)
+        score = engine.lib.getSearchScore()
+        start_move, start_score = layer_start.setdefault(engine.lib.getSearchDepth(), (move, score))
+        if nodes != limit + 1:
+            continue
+        assert_legal(engine, before, move, BLACK)
+        assert score > -DECIDED_SCORE, f"上限 {limit}：沒有搜完就宣稱必敗"
+        if start_move == trap and move != trap and score == start_score:
+            replaced.add(move)
+    assert replaced, "沒有任何上限停在 trap 證明必敗之後，要重挑場景或上限範圍"
+
+
+def test_reset_makes_the_search_repeatable(engine):
+    """initTranspositionTable 清掉置換表、無解局面表與歷史分數，重開新局不受前一局影響。"""
+    def run():
+        board = engine.board(QUIET_BLACK)
+        x, y = ctypes.c_int(-1), ctypes.c_int(-1)
+        engine.lib.aiRound(ctypes.byref(board), BLACK, ROUND, ctypes.byref(x), ctypes.byref(y))
+        return (x.value, y.value), engine.lib.getSearchNodes(), engine.lib.getSearchDepth()
+
+    def fresh():
+        # 不設上限，節點數才看得出殘留的狀態
+        return *engine.search(QUIET_BLACK, BLACK, 0)[:2], engine.lib.getSearchDepth()
+
+    first = fresh()
+    assert run() != first, "前一次搜索沒有留下影響，測不出重設"
+    for offsets, player in ((LADDER, BLACK), (QUIET_WHITE, WHITE)):
+        engine.search(offsets, player, 0)
+    again = fresh()
+    assert again == first
 
 
 def test_tiny_limit_falls_back_to_top_candidate(engine):
@@ -166,29 +272,6 @@ def test_limit_survives_table_reinit(engine):
     engine.lib.initZobristTable()
     engine.lib.initTranspositionTable()
     assert engine.lib.getNodeLimit() == 123
-
-
-@pytest.mark.parametrize("offsets,player", [
-    pytest.param(QUIET_8, WHITE, id="white"),
-    pytest.param(QUIET_BLACK, BLACK, id="black"),
-])
-def test_aborted_search_adopts_layer_with_target_parity(engine, offsets, player):
-    """中止時只採用與目標深度同奇偶的層：葉節點輪到誰下不同，分數不能互換。
-
-    只有第一層完成而奇偶不符時沒有其他結果可用，仍採用第一層。
-    """
-    _, full, _, _ = engine.search(offsets, player, 0)
-    target = engine.lib.getSearchDepth()
-    move_by_depth = {}
-    limit = 2
-    while limit < full:
-        move, _, _, _ = engine.search(offsets, player, limit)
-        depth = engine.lib.getSearchDepth()
-        assert depth <= 1 or (target - depth) % 2 == 0, f"上限 {limit} 採用了第 {depth} 層"
-        # 同一層的結果與上限無關：上限剛好停在下一層完成後，也不能換成那一層的走法
-        assert move_by_depth.setdefault(depth, move) == move, f"上限 {limit}、第 {depth} 層"
-        limit = limit * 5 // 4 + 1
-    assert len(move_by_depth) >= 3, f"只涵蓋到 {sorted(move_by_depth)} 層，測不出奇偶"
 
 
 def test_depth_is_zero_when_vcf_wins(engine):
