@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.5.0](https://github.com/Jx-study/metis-gomoku/compare/v1.4.0...v1.5.0) (2026-12-25)
+
+
+### Features
+
+* **perf:** lower the AI node limit to 450,000 ([c955f70](https://github.com/Jx-study/metis-gomoku/commit/c955f70305b8f9ca51cc2ba97dc26c8e5a5b8255))
+* **perf:** rewrite the search with threat defences and exact node limits ([3de06ba](https://github.com/Jx-study/metis-gomoku/commit/3de06ba0825812fd991158c2b1dc8041ec55c69c))
+* **search:** replace fixed depth with a node-limited selective search ([9e32481](https://github.com/Jx-study/metis-gomoku/commit/9e324812d2de5e9404a68b7ed42f26c7eb022a1d))
+
 ## [1.4.0](https://github.com/Jx-study/metis-gomoku/compare/v1.3.1...v1.4.0) (2026-12-24)
 
 
