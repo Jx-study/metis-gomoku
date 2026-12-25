@@ -26,14 +26,17 @@ gcc -shared -o old.dll -fPIC old.c
 
 | 子命令 | 回答的問題 | 實作 |
 |---|---|---|
-| `moves` | 走法有沒有變 | `lib/ab_fresh.py`（每盤面各開一個新 process）與它產生的 `lib/_one.py` |
+| `moves` | 走法有沒有變 | `lib/ab_fresh.py`（每盤面各開一個新 process）與它產生的 `lib/_one.py`；加 `--node-limit` 時為 `lib/replay_moves.py` |
 | `strength` | 棋力有沒有退步 | `lib/selfplay.py`、`lib/openings_rif.py`（RIF 開局池，含旋轉與鏡像變體） |
+| `duel` | 兩個設定誰比較強、多用多少 CPU | `lib/engine_duel.py`，對局流程與裁判重用 `lib/selfplay.py`、`lib/vs_brain.py` |
 | `movestats` | 每手要等多久 | `lib/move_stats.py`（讀 `strength --stats` 的 CSV） |
 | `budget` | 下一個該優化誰 | `lib/count_budget.py` |
 | `cells` | `checkLine` 每次讀幾格 | `lib/count_cells.py` |
 | `hotspots` | 各函數被呼叫幾次 | `lib/gen_profiled.py`、`lib/ai_profiled.c`、`lib/benchmark_ai.py` |
 
 - `lib/positions.py` 是量測用盤面清單的唯一定義處，`budget` 與 `hotspots` 共用
+- `lib/limited_engine.py` 負責節點上限、CPU 計時與 dll 複本，`duel` 與 `moves` 的局面檔模式共用
+- `data/` 是內附的局面檔與開局檔，見下方「資料檔」
 - `lib/ai_profiled.c` 是插樁的 wrapper 層，不含引擎邏輯的複本
 - `lib/` 裡的模組都留著 `__main__` 區塊，除錯時可以 `python lib/count_budget.py` 直接跑，但文件與流程一律走 `bench.py`，路徑處理與參數檢查都在那裡
 
@@ -58,6 +61,15 @@ mkdir base_tree
 git -C ../.. archive <commit> src | tar -x -C base_tree
 python base_tree/src/utils/build.py
 cp base_tree/src/ai.dll base.dll       # base_tree 用完可刪
+
+# 用局面檔逐手比對走法、節點數與深度，兩邊設相同的節點上限
+python bench.py moves ./base.dll ./new.dll --node-limit 20000 --jobs 8
+python bench.py moves ./base.dll ./new.dll --node-limit 20000 --positions my.txt --show 5
+
+# 多程序對打，兩邊各自設定節點上限
+python bench.py duel ./new.dll@450000 ./base.dll@700000 --count 60 --jobs 6 --out result.json
+# 對 Rapfi，執行檔自備
+python bench.py duel ./new.dll@450000 rapfi@1000 --rapfi <執行檔路徑> --count 60 --jobs 6
 
 # 棋力有沒有退步
 cp ../ai.dll ./new.dll                 # 兩個路徑必須是不同檔案，new.dll 用完可刪
@@ -86,12 +98,65 @@ pytest 讀 repo 根目錄的 `pytest.ini`，要在根目錄執行：
 pytest src/tests/test_zobrist.py
 ```
 
+## 局面檔比對（`moves --node-limit`）
+
+- 不加 `--node-limit` 時，`moves` 只跑原本的三個盤面
+- `--node-limit 0` 表示不限節點；`--positions` 可重複，預設為 `data/seq.txt` 與 `data/single.txt`
+- 同一局連續的局面沿用置換表，換局才清空
+- 走法、節點數、深度任一項不同就算差異；走法相同、兩邊都沒進主搜索、只有節點數不同時，另外計數
+- 每局只列第一個差異。之後兩邊的置換表內容已經不同，後面的差異可能只是連帶結果
+- 要重現某個差異，需從該局的第一個局面開始重播，單獨跑那一個局面不一定重現
+- 第 2 手略過，因為引擎在這一手隨機落子
+- 兩顆 dll 都要有 `setNodeLimit`、`getNodeLimit`、`getSearchNodes`、`getSearchDepth`
+
+## 多程序對打（`duel`）
+
+- `--openings` 指定開局檔，`--start` 與 `--count` 指定範圍，超出檔案的組數會報錯
+- 每組開局下兩局，黑白互換；兩局不獨立，所以 95% 誤差以開局為單位
+- 兩邊可以是同一顆 dll 配不同上限，工具會自動複製成不同檔名
+- 裁判為 `lib/vs_brain.py` 的 Python Renju 裁判，含三三、四四、長連
+- 下滿 160 手判和
+- `--out` 的 JSON 含每局走法與每手的 `[手數, CPU, 節點數]`；`complete` 為 `false` 表示對打中止，只有部分結果
+- 引擎當掉、Rapfi 逾時或異常結束時，整批中止並以非 0 結束，不計算得分率
+
+CPU 用量：
+
+- Windows 以 `QueryThreadCycleTime` 計執行緒週期數，其他平台以執行緒 CPU 時間計毫秒，兩種單位不能互比
+- 週期數仍受其他程式與程序數影響，不要跨次比較絕對值；同一次執行的 A/B 比值較穩定，但也有波動，小差異不可採信
+
+Rapfi：
+
+- 只能放在 B 方，單執行緒，以 `max_node` 限制，不用毫秒
+- 每組開局各開一個新程序，結果不受執行順序影響
+- CPU 與節點數無法取得，只列最慢一手的實際時間
+
+## 資料檔
+
+| 檔案 | 內容 | 來源 |
+|---|---|---|
+| `data/seq.txt` | 60 局的連續局面，1,115 手 | 同一引擎深度 11 對深度 9 的對打，取深度 9 那一方的每一手 |
+| `data/single.txt` | 510 個獨立局面，每局一個 | 上述對打的其他對局，以及引擎對 Rapfi 的對局，每局隨機抽一手 |
+| `data/open_screen.json` | 300 組開局，5 到 9 手 | 由 RIF 開局隨機延伸，去除對稱重複，只留 Rapfi 判斷輪到方勝率在 30% 到 70% 的開局 |
+
+局面檔每行一個局面，欄位以空白分隔，相鄰且局號相同的行視為同一局：
+
+```
+局號 手數 行棋方 子數 x y 顏色 x y 顏色 ...
+```
+
+- 手數為子數加 1；行棋方與顏色都是黑 1、白 2；座標從 0 開始
+
+開局檔是 JSON，最外層為開局清單，每組開局是依落子順序排列的 `[x, y, 顏色]`，黑先交替，至少 3 手。
+
+`open_screen.json` 已經用來挑選搜索參數，不能當正式驗證用的開局。
+
 ## 該用 `moves` 還是 `strength`
 
 | 改動性質 | 用哪個 | 判準 |
 |---|---|---|
 | 行為保持（重構、整數化、效能優化） | `moves` | 走法必須完全相同 |
 | 刻意改變棋力（權重、排序、搜索策略） | `strength` | 走法本來就會不同，只能看勝率 |
+| 改變棋力，且要設節點上限、比較 CPU 或對 Rapfi | `duel` | 得分率與誤差，搭配 CPU 比 |
 
 對調權重這類改動跑 `moves` 只會得到一堆 `DIFF`，對判斷棋力沒有幫助。
 
