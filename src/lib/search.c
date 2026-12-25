@@ -18,6 +18,7 @@
 #define ASPIRATION_WINDOW 1500      // 根節點窄窗的半寬
 #define ASPIRATION_MIN_DEPTH 4
 #define ROOT_WIDTH 40               // 根節點一般手的名次上限
+#define ABORT_WIDTH 16              // 中止時可改下的未證明手，名次須在此值以內
 #define NODE_WIDTH 16               // 其他節點已搜滿這個數量後，不再搜一般手
 #define LATE_MOVE_BASE 4            // null window 下的上限為此值加深度平方
 #define LMR_MIN_DEPTH 2
@@ -51,7 +52,7 @@ static int searchDepth = 0;
 
 static int rootMove = -1;             // 目前採用的手，中止時直接回傳
 static int rootScore = 0;             // rootMove 的分數；沒有搜索也沒有必勝時為 0
-static bool lostMoves[FB_CELLS];      // 已證明必敗的根節點手，證明與深度無關
+static int lostScores[FB_CELLS];      // 根節點手已證明必敗時的最低分數，0 表示未證明；與深度無關
 
 // 每層最近造成剪枝的兩個手，新的在前，-1 表示無記錄
 static short killers[MAX_PLY + 2][2];
@@ -476,7 +477,7 @@ static int searchRootMoves(int board[BOARD_MAX][BOARD_MAX], int player, int dept
 
         searched++;
         // 分數不高於 alpha 時是上界，仍足以證明必敗
-        if (score <= -DECIDED_SCORE) lostMoves[c] = true;
+        if (score <= -DECIDED_SCORE && score < lostScores[c]) lostScores[c] = score;
         if (score > bestScore) {
             bestScore = score;
             *bestIndex = i;
@@ -489,15 +490,21 @@ static int searchRootMoves(int board[BOARD_MAX][BOARD_MAX], int player, int dept
     return bestScore;
 }
 
-// 中止時若採用的手已知必敗，改下排序最前、還沒證明必敗的手
-// 沒搜完不能宣稱必敗，分數退回上一個完成層；全部必敗時維持原樣
+// 中止時若採用的手已知必敗，改下排序靠前、還沒證明必敗的手
+// 沒有這種手時，改下估計撐得最久的必敗手；分數是上界，實際可能更早輸
+// 沒搜完不能宣稱必敗，分數退回上一個完成層；全部必敗時保留原分數
 static void avoidLostMove(const Candidate *moves, int count, int completedScore) {
-    if (!lostMoves[rootMove]) return;
+    if (lostScores[rootMove] == 0) return;
+    int longest = rootMove;
     for (int i = 0; i < count; i++) {
-        if (lostMoves[moves[i].cell]) continue;
-        setRootMove(moves[i].cell, completedScore);
-        return;
+        int c = moves[i].cell;
+        if (lostScores[c] == 0) {
+            setRootMove(i < ABORT_WIDTH ? c : longest, completedScore);
+            return;
+        }
+        if (lostScores[c] > lostScores[longest]) longest = c;
     }
+    rootMove = longest;
 }
 
 // 完整搜索一層，最佳手移到 moves 首位並回傳分數
@@ -569,7 +576,7 @@ static void resetSearchState(void) {
     setRootMove(-1, 0);
     resetVcfNodes();
     memset(killers, -1, sizeof(killers));
-    memset(lostMoves, 0, sizeof(lostMoves));
+    memset(lostScores, 0, sizeof(lostScores));
     for (int p = 0; p < 2; p++) {
         for (int c = 0; c < FB_CELLS; c++) history[p][c] /= HISTORY_DECAY;
     }
