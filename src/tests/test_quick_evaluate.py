@@ -6,7 +6,7 @@
 現由 quickEvaluate 開頭的 `judgeMove(...) == 2` 短路處理。
 
 需要先編譯共享庫：
-    cd src && gcc -I lib -shared -o ai.dll -fPIC lib/zobrist.c lib/pattern.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
+    cd src && gcc -I lib -shared -o ai.dll -fPIC lib/zobrist.c lib/pattern.c lib/fastboard.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
 找不到時整個模組會被 skip。
 """
 import ctypes
@@ -34,7 +34,7 @@ LIB_PATH = os.path.join(SRC_DIR, _lib_filename())
 
 pytestmark = pytest.mark.skipif(
     not os.path.exists(LIB_PATH),
-    reason=f"{_lib_filename()} 未編譯；先執行 gcc -I lib -shared -o ai.dll -fPIC lib/zobrist.c lib/pattern.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c",
+    reason=f"{_lib_filename()} 未編譯；先執行 gcc -I lib -shared -o ai.dll -fPIC lib/zobrist.c lib/pattern.c lib/fastboard.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c",
 )
 
 # 活四在 quickEvaluate 的 attack 權重；成五點必須明顯高過它

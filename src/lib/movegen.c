@@ -7,9 +7,8 @@
 #include "eval.h"
 #include "boardstate.h"
 
-// 檢查5*5周圍是否有棋子；索引可信時查表，否則退回掃描
+// 檢查5*5周圍是否有棋子
 bool hasAdjacentPiece(int board[BOARD_MAX][BOARD_MAX], int x, int y) {
-    if (idxValid) return neighborCount[y][x] > 0;
     int range = 2;
     for (int dx = -range; dx <= range; dx++) {
         for (int dy = -range; dy <= range; dy++) {
@@ -23,8 +22,7 @@ bool hasAdjacentPiece(int board[BOARD_MAX][BOARD_MAX], int x, int y) {
     return false;
 }
 
-// 通用走法的合法性判斷：非空位、有鄰子、黑棋不犯禁手
-// genMoves 的一般迴圈與零候選 fallback 共用，避免兩處各自維護同一條規則
+// 保底走法的合法性判斷：非空位、有鄰子、黑棋不犯禁手
 static inline bool isCandidateLegal(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player) {
     if (board[y][x] != 0 || !hasAdjacentPiece(board, x, y)) return false;
     if (player == 1 && checkUnValid(board, x, y, player) != 1) return false;
@@ -41,34 +39,31 @@ int Big_Small(const void* a, const void* b) {
     return moveA->x - moveB->x;
 }
 
-// 快速處理勝局/敗局
-// selfCanFive / oppCanFive 由呼叫端從棋型計數導出，見 genMoves
-int endGame(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *bestY, int minX, int maxX, int minY, int maxY, int currentPlayer, bool selfCanFive, bool oppCanFive){
-    int counter =0;
-    // counter 併進 for 的遞增段：迴圈體現在有 continue，留在體末會漏遞增
-    for (int player = currentPlayer; counter <2; player = 3 - player, counter++){
-        // 該方沒有成五點，這一趟全框掃描整個跳過
-        if (!(counter == 0 ? selfCanFive : oppCanFive)) continue;
-        for (int x = minX; x <= maxX; x++) {
-            for (int y = minY; y <= maxY; y++) {
-                if (board[y][x] == 0 && hasAdjacentPiece(board, x, y)) {
-                    // 實際落子的是 currentPlayer，黑棋禁手點不能下
-                    if (currentPlayer == 1 && judgeMove(board, x, y, 1) < 1) continue;
-                    // ai勝利（直接落子）/ 對手勝利（防守）：單點判定，免落子、免全盤掃描
-                    // winsAt 直接查 patternTable，不經 judgeMove／checkLine 的完整分類
-                    if (winsAt(board, x, y, player)) {
-                        *bestX = x;
-                        *bestY = y;
-                        return 1;  // 立即返回獲勝移動
-                    }
-                }
-            }
+// 快速處理勝局/敗局：自己有成五點就下，否則擋對手的成五點
+// 只能在 fastBoard 有效時呼叫
+// 同一方有多個時取 x 較小者，再取 y 較小者
+int endGame(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *bestY, int currentPlayer) {
+    uint8_t cells[FB_CELLS];
+    for (int counter = 0; counter < 2; counter++) {
+        int player = (counter == 0) ? currentPlayer : 3 - currentPlayer;
+        int n = fbListCells(&fastBoard, player - 1, FB_FIVE, FB_FIVE, cells);
+        bool found = false;
+        for (int i = 0; i < n; i++) {
+            int x = cells[i] % BOARD_MAX, y = cells[i] / BOARD_MAX;
+            if (found && (x > *bestX || (x == *bestX && y > *bestY))) continue;
+            // 實際落子的是 currentPlayer，黑棋禁手點不能下
+            if (currentPlayer == 1 && judgeMove(board, x, y, 1) < 1) continue;
+            *bestX = x;
+            *bestY = y;
+            found = true;
         }
+        if (found) return 1;
     }
     return 0;
 }
 
 // 啓發式函數Heuristic Function：快速評估落點，產生未排序的候選
+// 只能在 fastBoard 有效時呼叫
 void genMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int minX, int maxX, int minY, int maxY, int player) {
     *count = 0;
 
@@ -77,18 +72,9 @@ void genMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int minX
     checkNow(board, minX, maxX, minY, maxY, player, my_now);
     checkNow(board, minX, maxX, minY, maxY, 3 - player, op_now);
 
-    // 成五點存在的充要條件：該方有四。任何成五點的窗口裡都有四顆同色，
-    // 那四顆各自為中心必被分類成活四/沖四/跳活四/跳四之一
-    // 併入五連與長連：根節點不經 checkWin，盤上已成五時 endGame 仍須掃
-    bool selfCanFive = (my_now[4] + my_now[5] + my_now[8] + my_now[10] + my_now[12] + my_now[15]) > 0;
-    bool oppCanFive  = (op_now[4] + op_now[5] + op_now[8] + op_now[10] + op_now[12] + op_now[15]) > 0;
-    // 白棋填空成長連也獲勝，但這種勝點沒有「四」棋型碼，雙方都要掃描
-    if (player == 1) oppCanFive = true;
-    else selfCanFive = true;
-
     // 最高優先級：檢查是否有立即獲勝的棋路
     int bestX = -1, bestY = -1;
-    if (endGame(board, &bestX, &bestY, minX, maxX, minY, maxY, player, selfCanFive, oppCanFive)) {
+    if (endGame(board, &bestX, &bestY, player)) {
         moves[(*count)++] = (Move){bestX, bestY, 9999999};
         return;
     }
@@ -135,69 +121,54 @@ void genMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int minX
         }
     };
 
-    // 遍历每种策略
+    // 遍历每种策略；四種策略都要求該點能成四，只需看成四以上的類別
+    uint8_t cells[FB_CELLS];
     for (int strategy = 0; strategy < 4; strategy++) {
         // 跳过不符合条件的策略
         if (!strategy_moves[strategy].condition) continue;
 
-        // 遍历棋盘寻找符合策略的走法
-        for (int x = minX; x <= maxX; x++) {
-            for (int y = minY; y <= maxY; y++) {
-                // 跳过无效位置；便宜的條件先過濾，禁手判定要掃線
-                if (board[y][x] != 0 || !hasAdjacentPiece(board, x, y)) continue;
-                if (player == 1 && checkUnValid(board, x, y, player) != 1) continue;
+        // 遍历該方的成四点，寻找符合策略的走法
+        int checked = strategy_moves[strategy].check_player;
+        int n = fbListCells(&fastBoard, checked - 1, FB_FIVE, FB_FOUR, cells);
+        for (int i = 0; i < n; i++) {
+            int x = cells[i] % BOARD_MAX, y = cells[i] / BOARD_MAX;
 
-                // 检查位置的棋型
-                int line[16] = {0};
-                checkLine(board, x, y, strategy_moves[strategy].check_player, line);
+            // 检查位置的棋型
+            int line[16] = {0};
+            checkLine(board, x, y, checked, line);
 
-                bool valid_move = false;
-                switch (strategy) {
-                    // 防御多重威胁线
-                    case 0:
-                        valid_move = (line[3] + line[7] + line[9] + line[11] + line[13] + line[14]) >= 1 &&
-                                   (line[4] + line[8] + line[10] + line[12]) >= 1;
-                        break;
-                    // 主动创建活四
-                    case 1:
-                        valid_move = line[4] >= 1;
-                        break;
-                    // 防御对手活四
-                    case 2:
-                        valid_move = line[4] >= 1 || line[10] >= 1;
-                        break;
-                    // 主动创建衝四
-                    case 3:
-                        valid_move = line[8] >= 1 || line[10] >= 1 || line[12] >= 1;
-                        break;
-                }
-
-                // 找到有效走法，添加到列表
-                if (valid_move) {
-                    moves[(*count)++] = (Move){x, y, strategy_moves[strategy].score};
-                }
-                memset(line, 0, sizeof(line));  // 重置line数组
+            bool valid_move = false;
+            switch (strategy) {
+                // 防御多重威胁线
+                case 0:
+                    valid_move = (line[3] + line[7] + line[9] + line[11] + line[13] + line[14]) >= 1 &&
+                               (line[4] + line[8] + line[10] + line[12]) >= 1;
+                    break;
+                // 主动创建活四
+                case 1:
+                    valid_move = line[4] >= 1;
+                    break;
+                // 防御对手活四
+                case 2:
+                    valid_move = line[4] >= 1 || line[10] >= 1;
+                    break;
+                // 主动创建衝四
+                case 3:
+                    valid_move = line[8] >= 1 || line[10] >= 1 || line[12] >= 1;
+                    break;
             }
+            if (!valid_move) continue;
+            if (player == 1 && judgeMove(board, x, y, player) < 1) continue;
+            moves[(*count)++] = (Move){x, y, strategy_moves[strategy].score};
         }
     }
     // 已知限制：策略走法超過 4 個時跳過通用評估，一般著法根本沒生成
     // 截斷延伸只救得回已生成的強制手
     if (*count > 4) return;
     // 若無適用策略：通用走法评估
-    for (int x = minX; x <= maxX; x++) {
-        for (int y = minY; y <= maxY; y++) {
-            // 跳过无效位置；便宜的條件先過濾，禁手判定要掃線
-            if (!isCandidateLegal(board, x, y, player)) continue;
+    *count += fbGenMoves(&fastBoard, player, moves + *count);
 
-            // 快速评估位置价值
-            int score = quickEvaluate(board, x, y, minX, maxX, minY, maxY, player);
-            if (score != 0) {  // 0 分點無攻防價值，不佔候選名額
-                moves[(*count)++] = (Move){x, y, score};
-            }
-        }
-    }
-
-    // 保底：0 分孤立點會被上面的 if 濾光，仍需回傳合法點
+    // 保底：0 分孤立點不列入通用候選，仍需回傳合法點
     if (*count == 0) {
         for (int x = minX; x <= maxX && *count == 0; x++) {
             for (int y = minY; y <= maxY; y++) {
@@ -207,7 +178,7 @@ void genMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int minX
             }
         }
     }
-    // 仍為 0 表示搜索框內真的無合法點，findBestMove 會留下 -1 哨兵
+    // 仍為 0 表示鄰域內沒有合法點
 }
 
 // 與 Big_Small 同序的整數鍵，大者在前；單一整數比較比逐欄比較快
@@ -215,7 +186,7 @@ static inline long long orderKey(const Move *m) {
     return (long long)m->score * (BOARD_MAX * BOARD_MAX) - (m->y * BOARD_MAX + m->x);
 }
 
-/* 返回值：會被搜索的候選數，這些候選已排在 moves 最前面，其餘順序不定 */
+/* 返回值：選出的候選數，這些候選已排在 moves 最前面，其餘順序不定 */
 int selectTopMoves(Move *moves, int count, int topN, int firstX, int firstY) {
     int n = 0;
     // 指定手不受截斷限制；同一點可能重複出現，取分數最高的那筆
@@ -249,8 +220,12 @@ int selectTopMoves(Move *moves, int count, int topN, int firstX, int firstY) {
     return n;
 }
 
-// 完整排序版，供檢查全部候選時使用；搜索改用 selectTopMoves
+// 完整排序版，供檢查全部候選，自己重建 fastBoard
+// 主搜索不經過 genMoves，候選由 search.c 的 genAll 產生
 void sortMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int minX, int maxX, int minY, int maxY, int player) {
+    rebuildBoardState(board);
+    idxValid = true;
     genMoves(board, moves, count, minX, maxX, minY, maxY, player);
+    idxValid = false;
     qsort(moves, *count, sizeof(Move), Big_Small);
 }

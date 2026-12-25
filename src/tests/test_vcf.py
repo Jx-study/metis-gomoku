@@ -7,7 +7,7 @@
 TestScenarioSanity 就是把那個「人工驗證」寫成可執行的檢查——場景擺錯比沒有測試更糟。
 
 需要先編譯共享庫：
-    cd src && gcc -I lib -shared -o ai.dll -fPIC lib/zobrist.c lib/pattern.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
+    cd src && gcc -I lib -shared -o ai.dll -fPIC lib/zobrist.c lib/pattern.c lib/fastboard.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
 """
 import ctypes
 import os
@@ -31,7 +31,7 @@ LIB_PATH = os.path.join(SRC_DIR, _lib_filename())
 
 pytestmark = pytest.mark.skipif(
     not os.path.exists(LIB_PATH),
-    reason=f"{_lib_filename()} 未編譯；先執行 gcc -I lib -shared -o ai.dll -fPIC lib/zobrist.c lib/pattern.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c",
+    reason=f"{_lib_filename()} 未編譯；先執行 gcc -I lib -shared -o ai.dll -fPIC lib/zobrist.c lib/pattern.c lib/fastboard.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c",
 )
 
 BLACK, WHITE = 1, 2
@@ -78,6 +78,9 @@ def ai():
     lib.vcfProbe.argtypes = [board_ptr, ctypes.c_int,
                              ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
     lib.getVcfNodes.restype = ctypes.c_longlong
+    lib.clearVcfTable.restype = None
+    lib.setNodeLimit.restype = None
+    lib.setNodeLimit.argtypes = [ctypes.c_longlong]
     lib.initZobristTable()
 
     m = board_max // 2
@@ -95,7 +98,8 @@ def ai():
 
         @staticmethod
         def vcf(offsets, attacker):
-            """回傳 (found, (dx, dy))；found 為 0 時座標無意義。"""
+            """回傳 (found, (dx, dy))；found 為 0 時座標無意義。每次都清掉無解局面表。"""
+            lib.clearVcfTable()
             board = Engine.build(offsets)
             wx, wy = ctypes.c_int(-1), ctypes.c_int(-1)
             found = lib.vcfProbe(ctypes.byref(board), attacker,
@@ -107,6 +111,10 @@ def ai():
             return lib.getVcfNodes()
 
         @staticmethod
+        def set_node_limit(limit):
+            lib.setNodeLimit(limit)
+
+        @staticmethod
         def five_points(offsets, player):
             board = Engine.build(offsets)
             out = []
@@ -116,6 +124,10 @@ def ai():
                             ctypes.byref(board), x, y, player) == 2:
                         out.append((x - m, y - m))
             return out
+
+        @staticmethod
+        def legal(offsets, dx, dy, player):
+            return lib.judgeMove(ctypes.byref(Engine.build(offsets)), m + dx, m + dy, player) >= 1
 
         @staticmethod
         def four_moves(offsets, player):
@@ -154,6 +166,27 @@ def ai():
 
 def occupied(offsets):
     return {(dx, dy) for dx, dy, _ in offsets}
+
+
+def play_out(ai, pos, attacker):
+    """照算殺的建議下到做出兩個成五點，或守方的擋點是禁手；勝負只看 judgeMove。
+
+    回傳途中守方擋出反四的次數。
+    """
+    defender, counters = 3 - attacker, 0
+    for _ in range(12):
+        found, move = ai.vcf(pos, attacker)
+        assert found, "連殺中斷"
+        assert move not in occupied(pos) and ai.legal(pos, *move, attacker)
+        pos = pos + [(*move, attacker)]
+        fives = ai.five_points(pos, attacker)
+        assert fives, f"{move} 沒有做出成五點"
+        assert not ai.five_points(pos, defender), f"{move} 之後守方先成五"
+        if len(fives) >= 2 or not ai.legal(pos, *fives[0], defender):
+            return counters
+        pos = pos + [(*fives[0], defender)]
+        counters += bool(ai.five_points(pos, defender))
+    pytest.fail("衝四次數超過上限仍沒有分出勝負")
 
 
 class TestScenarioSanity:
@@ -238,7 +271,77 @@ class TestVcfFindsForcedWin:
         pos = [(x - 7, y - 7, WHITE if i % 2 else BLACK) for i, (x, y) in enumerate(game)]
         found, move = ai.vcf(pos, WHITE)
         assert found, "成五點在外框外，VCF 漏掉連殺"
-        assert move == (12 - 7, 3 - 7)
+        play_out(ai, pos, WHITE)
+
+    def test_wins_through_a_counter_four(self, ai):
+        """守方擋四時反手成四，攻方擋住的同時再衝四，連殺仍然成立。"""
+        pos = [
+            (-4, -3, WHITE), (-2, -1, WHITE), (-4, 0, WHITE), (-1, 0, WHITE), (-3, 1, WHITE), (-3, 2, WHITE),
+            (-4, -2, BLACK), (-1, 1, BLACK), (0, 1, BLACK), (0, 2, BLACK),
+        ]
+        assert play_out(ai, pos, WHITE) > 0, "場景擺錯：途中沒有反四"
+
+    def test_takes_an_existing_five(self, ai):
+        """攻方已有成五點時直接成五，守方同樣有成五點也不影響。"""
+        pos = [(x, 0, WHITE) for x in range(4)] + [(-1, 0, BLACK)] + [(x, 5, BLACK) for x in range(4)]
+        assert ai.vcf(pos, WHITE) == (1, (4, 0))
+
+    def test_four_may_block_the_defender(self, ai):
+        """守方已有唯一的成五點，攻方衝四剛好佔住它，連殺仍然成立。"""
+        pos = LADDER + [(2, -1, BLACK), (3, -2, BLACK), (4, -3, BLACK), (5, -4, BLACK), (6, -5, WHITE)]
+        assert ai.five_points(pos, BLACK) == [(1, 0)]
+        assert ai.vcf(pos, WHITE) == (1, (1, 0))
+        play_out(ai, pos, WHITE)
+
+
+# 輪到白棋。白 (6, 9) 補成 `OO.OOO`，黑只能擋 (5, 9)
+# 白 (10, 9) 再衝四，唯一的成五點 (9, 9) 是黑棋三三禁手
+OVERLINE_FOURS = [(x - 7, y - 7, ".XO".index(ch)) for y, row in enumerate("""
+    ...............
+    ...............
+    ...............
+    ....XX.....O...
+    .....X.........
+    ...OO..........
+    .........XO.X..
+    .........X.XX..
+    ...............
+    ...OO..OO...O..
+    ...X...........
+    .....X..X......
+    ....X...OO.....
+    ...............
+    ...............
+""".split()) for x, ch in enumerate(row) if ch != "."]
+
+
+class TestWhiteOverlineFour:
+    """白棋落子後只能以長連完成的四，棋型碼不算四，算殺要另外認得。"""
+
+    def test_probe_finds_the_win(self, ai):
+        assert ai.vcf(OVERLINE_FOURS, WHITE)[0]
+        play_out(ai, OVERLINE_FOURS, WHITE)
+
+    def test_ai_round_plays_the_win(self, ai):
+        """端到端：aiRound 由根節點算殺下出必勝的一手，不經過主搜索。"""
+        ai.set_node_limit(300000)
+        try:
+            move = ai.move(OVERLINE_FOURS, WHITE)
+        finally:
+            ai.set_node_limit(0)
+        after = OVERLINE_FOURS + [(*move, WHITE)]
+        fives = ai.five_points(after, WHITE)
+        assert fives, f"下了沒有威脅的 {move}"
+        if len(fives) == 1 and ai.legal(after, *fives[0], BLACK):
+            play_out(ai, after + [(*fives[0], BLACK)], WHITE)
+
+    def test_black_gets_no_overline_four(self, ai):
+        """顏色對調後，黑棋長連是禁手，同樣的形狀不是四。"""
+        gap = [(-4, 0), (-3, 0), (0, 0), (1, 0)]
+        white, black = ([(x, y, player) for x, y in gap] for player in (WHITE, BLACK))
+        assert (-1, 0) in ai.four_moves(white, WHITE)
+        assert ai.four_moves(black, BLACK) == []
+        assert not ai.vcf(black, BLACK)[0]
 
 
 class TestNoFalseWin:
@@ -293,8 +396,7 @@ class TestBudget:
                  (2, 1), (4, 2), (1, 4), (3, 0), (1, 3), (6, -2), (5, -2), (6, -1),
                  (7, 1), (4, 7), (3, -2), (4, -3), (5, 2), (6, 3), (-5, -2)]
         pos = [(x, y, BLACK) for x, y in black] + [(x, y, WHITE) for x, y in white]
-        for _ in range(2):   # 第二次不受前一次的記錄影響
-            found, move = ai.vcf(pos, WHITE)
-            assert found, f"用了 {ai.vcf_nodes()} 個節點仍沒找到必勝"
-            assert move == (1, 0)
+        found, _ = ai.vcf(pos, WHITE)
+        assert found, f"用了 {ai.vcf_nodes()} 個節點仍沒找到必勝"
         assert ai.vcf_nodes() < 10000
+        play_out(ai, pos, WHITE)

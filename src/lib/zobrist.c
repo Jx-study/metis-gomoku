@@ -1,6 +1,8 @@
-#include <string.h>
+#include <stddef.h>
 
 #include "zobrist.h"
+
+#define WHITE_TO_MOVE_KEY 0x9D39247E33776D41ULL   // 輪到白棋時併入 key 的固定值
 
 HashEntry transpositionTable[TABLE_SIZE];
 unsigned long long zobristTable[BOARD_MAX][BOARD_MAX][2];  // 2 for player 1, player 2
@@ -28,13 +30,10 @@ void initZobristTable() {
     }
 }
 
-// 初始化 置換表
-void initTranspositionTable() {
-    memset(transpositionTable, 0, TABLE_SIZE * sizeof(HashEntry));
-    // 0 是合法座標，未寫入的 entry 必須用 -1 標記無記錄
+// 0 是合法格號與深度，未寫入的 entry 要另外標記
+void clearHashTable(void) {
     for (int i = 0; i < TABLE_SIZE; i++) {
-        transpositionTable[i].bestX = -1;
-        transpositionTable[i].bestY = -1;
+        transpositionTable[i] = (HashEntry){0, 0, -1, HASH_NONE, NO_HASH_MOVE};
     }
 }
 
@@ -51,13 +50,14 @@ unsigned long long computeZobristKey(int board[BOARD_MAX][BOARD_MAX]) {
     return key;
 }
 
+unsigned long long positionKey(int player) {
+    return player == 2 ? currentZobristKey ^ WHITE_TO_MOVE_KEY : currentZobristKey;
+}
+
 // 尋找現在哈希值是否有在置換表中
-HashEntry* lookupHashEntry(unsigned long long zobristKey) {
-    int index = zobristKey & TABLE_MASK;
-    if (transpositionTable[index].key == zobristKey) {
-        return &transpositionTable[index];
-    }
-    return NULL;
+HashEntry* lookupHashEntry(unsigned long long key) {
+    HashEntry *entry = &transpositionTable[key & TABLE_MASK];
+    return entry->key == key ? entry : NULL;
 }
 
 // 更新哈希值
@@ -68,13 +68,9 @@ void updateZobristKey(int x, int y, int player) {
 }
 
 // 存取哈希值進哈希表
-void storeHashEntry(unsigned long long zobristKey, int depth, int score, char flag, int bestX, int bestY) {
-    int index = zobristKey & TABLE_MASK;
+void storeHashEntry(unsigned long long key, int depth, int score, int flag, int move) {
     // Always-replace: 直接覆蓋，不管舊 entry 是什麼
-    transpositionTable[index].key   = zobristKey;
-    transpositionTable[index].depth = depth;
-    transpositionTable[index].score = score;
-    transpositionTable[index].flag  = flag;
-    transpositionTable[index].bestX = (signed char)bestX;
-    transpositionTable[index].bestY = (signed char)bestY;
+    transpositionTable[key & TABLE_MASK] = (HashEntry){
+        key, score, (signed char)depth, (unsigned char)flag, (unsigned char)move,
+    };
 }

@@ -101,35 +101,27 @@ jobs:
           # 不加 append_body 的話 body 會覆蓋掉 CHANGELOG。
           append_body: true
           body: |
-            ## 安裝與執行 / Installation
 
-            | 平台 Platform | 檔案 File |
-            |---|---|
-            | Windows | `Gomoku-windows.exe` |
-            | macOS | `Gomoku-macos` |
-            | Linux | `Gomoku-linux` |
+            ---
 
-            下載後直接執行，不需安裝 Python。
-            Download and run directly. No Python installation required.
+            ## 線上遊玩 / Play Online
 
-            ### Windows
+            免安裝，直接於瀏覽器遊玩（同一份 C 引擎編譯為 WebAssembly）：[jx-study.github.io/metis-gomoku](https://jx-study.github.io/metis-gomoku/)
 
-            首次執行可能被 SmartScreen 攔下（未簽章執行檔），點「其他資訊」→「仍要執行」即可。
-            SmartScreen may block it on first launch (unsigned executable): click "More info" → "Run anyway".
+            No installation required — play directly in your browser (same C engine compiled to WebAssembly).
 
-            ### macOS
+            ## 桌面版下載 / Desktop Builds
 
-            未簽章（無 Apple Developer ID），下載後先清掉 quarantine 標記：
-            Unsigned build (no Apple Developer ID). Clear the quarantine flag first:
+            單一執行檔，不需安裝 Python，所有執行檔皆未經商業憑證簽章。
+            Standalone executables with no Python required. All builds are unsigned.
 
-            ```
-            xattr -cr Gomoku-macos && chmod +x Gomoku-macos
-            ```
+            | 平台 / Platform | 架構 / Arch | 檔案 / File | 首次執行 / First Launch |
+            | --- | --- | --- | --- |
+            | Windows | x64 | `Gomoku-windows.exe` | SmartScreen 攔截時點「其他資訊」→「仍要執行」<br>If SmartScreen prompts: **More info** → **Run anyway** |
+            | Linux | x86_64 | `Gomoku-linux` | `chmod +x Gomoku-linux && ./Gomoku-linux` |
+            | macOS | Apple Silicon (arm64) | `Gomoku-macos` | `xattr -cr Gomoku-macos && chmod +x Gomoku-macos && ./Gomoku-macos` |
 
-            ### Linux
-
-            ```
-            chmod +x Gomoku-linux
-            ```
-
-            > macOS 與 Linux 版本未經實機測試 / macOS and Linux builds are untested.
+            > [!NOTE]
+            > macOS 版本已通過 CI 打包驗證，但尚未經實機測試；若遇到執行問題歡迎回報，或直接使用上方網頁版。
+            >
+            > The macOS build passes CI bundle verification but has not been tested on real hardware. Feel free to report issues, or use the web version above.

@@ -35,7 +35,7 @@
 | macOS | `Gomoku-macos` | `xattr -cr Gomoku-macos && chmod +x Gomoku-macos` |
 | Linux | `Gomoku-linux` | `chmod +x Gomoku-linux` |
 
-執行檔未簽章。macOS 與 Linux 版本未經實機測試。
+執行檔未簽章。macOS 版本未經實機測試。
 
 ## 從原始碼執行
 
@@ -53,7 +53,7 @@ python Gomoku.py
 
 ```bash
 cd src/
-gcc -O2 -I lib -shared -fPIC -o ai.dll lib/zobrist.c lib/pattern.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
+gcc -O2 -I lib -shared -fPIC -o ai.dll lib/zobrist.c lib/pattern.c lib/fastboard.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
 ```
 
 不要用 `lib/*.c` 展開，`lib/ai_unity.c` 會造成重複定義。
@@ -99,29 +99,28 @@ gcc -O2 -I lib -shared -fPIC -o ai.dll lib/zobrist.c lib/pattern.c lib/boardstat
 
 ### 搜索流程
 
-```
-sortMoves() + quickEvaluate()   產生並排序候選走法
-        │
-        ▼
-vcfFindWin()                    連續衝四算殺，找到強制勝直接回傳
-        │
-        ▼
-miniMax()                       迭代加深 Alpha-Beta
-        │
-        ▼
-evaluate()                      靜態評估，結果存入 Zobrist 置換表
+```mermaid
+flowchart TD
+    A["輪到 AI"] --> F{"有不必搜索的手？<br/>成五、擋五、<br/>必勝的四、連續衝四"}
+    F -- "有" --> R["落子"]
+    F -- "沒有" --> G["產生候選並排序"]
+    G --> M["miniMax：迭代加深 Alpha-Beta"]
+    M -- "搜到底" --> E["靜態評估與葉節點算殺"]
+    E -- "分數" --> M
+    M <-- "查詢與寫入" --> T[("置換表")]
+    M -- "達到節點上限或勝負已定" --> R
 ```
 
 ### 技術要點
 
 | 項目 | 實作 |
 |---|---|
-| 搜索 | MiniMax + Alpha-Beta 剪枝，迭代加深；白棋深度 9、黑棋 10，開局前八手各減 2 |
-| 算殺 | `vcfFindWin()` 連續衝四搜索 |
+| 搜索 | MiniMax + Alpha-Beta 剪枝，迭代加深到每手的節點上限；靠後的候選減深搜索 |
+| 算殺 | `vcfRootMate()` 連續衝四搜索 |
 | 置換表 | Zobrist 雜湊，2^20 個 entry，always-replace |
-| 走法排序 | `sortMoves()` + `quickEvaluate()` 啟發式評分 |
+| 走法排序 | `fbScore()` 攻防評分，加上置換表最佳手、killer 與歷史分數 |
 | 棋型識別 | 預建 3^10 棋型查表，`checkLine()` 查表分類成 14 種棋型 |
-| 增量狀態 | `windowIdx`、`stoneList`、`neighborCount` 隨落子與撤銷增量維護 |
+| 增量狀態 | `fastBoard` 保存每格的棋型、威脅類別與分數，落子時只更新改變的格子 |
 | 評估權重 | 棋型計數與威脅表，以自我對弈勝負訓練 |
 | 禁手判定 | `checkUnValid()` 偵測三三、四四、長連 |
 
@@ -151,10 +150,11 @@ metis-gomoku/
 │   │   ├── types.h            共用型別與常數
 │   │   ├── zobrist.c/.h       Zobrist 雜湊與置換表
 │   │   ├── pattern.c/.h       棋型查表建表
-│   │   ├── boardstate.c/.h    增量盤面狀態、落子與撤銷
+│   │   ├── fastboard.c/.h     增量盤面：棋型、候選與評估
+│   │   ├── boardstate.c/.h    與盤面同步的落子與撤銷
 │   │   ├── lines.c/.h         棋型判定、禁手
-│   │   ├── eval.c/.h          靜態評估
-│   │   ├── movegen.c/.h       候選走法生成與排序
+│   │   ├── eval.c/.h          勝負判定、評估的對照版本
+│   │   ├── movegen.c/.h       候選走法生成，供測試對照
 │   │   ├── vcf.c/.h           連續衝四算殺
 │   │   └── search.c/.h        迭代加深 Alpha-Beta 搜索
 │   ├── tests/                 pytest 測試

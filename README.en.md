@@ -35,7 +35,7 @@ Get the file for your platform from [Releases](https://github.com/Jx-study/metis
 | macOS | `Gomoku-macos` | `xattr -cr Gomoku-macos && chmod +x Gomoku-macos` |
 | Linux | `Gomoku-linux` | `chmod +x Gomoku-linux` |
 
-The executables are unsigned. The macOS and Linux builds have not been tested on real hardware.
+The executables are unsigned. The macOS build has not been tested on real hardware.
 
 ## Run from source
 
@@ -53,7 +53,7 @@ python Gomoku.py
 
 ```bash
 cd src/
-gcc -O2 -I lib -shared -fPIC -o ai.dll lib/zobrist.c lib/pattern.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
+gcc -O2 -I lib -shared -fPIC -o ai.dll lib/zobrist.c lib/pattern.c lib/fastboard.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
 ```
 
 Do not use a `lib/*.c` glob: `lib/ai_unity.c` would cause duplicate definitions.
@@ -101,29 +101,28 @@ See the [Taiwan Renju Association guide](https://587.renju.org.tw/teach/teach018
 
 ### Search pipeline
 
-```
-sortMoves() + quickEvaluate()   generate and order candidate moves
-        │
-        ▼
-vcfFindWin()                    VCF threat search, return a forced win immediately
-        │
-        ▼
-miniMax()                       iterative-deepening Alpha-Beta
-        │
-        ▼
-evaluate()                      static evaluation, cached in the Zobrist table
+```mermaid
+flowchart TD
+    A["AI to move"] --> F{"Move that needs no search?<br/>five, block a five,<br/>winning four, VCF"}
+    F -- "yes" --> R["Play the move"]
+    F -- "no" --> G["Generate and order candidates"]
+    G --> M["miniMax: iterative-deepening Alpha-Beta"]
+    M -- "leaf" --> E["Static evaluation and leaf VCF"]
+    E -- "score" --> M
+    M <-- "probe and store" --> T[("Transposition table")]
+    M -- "node limit reached or result decided" --> R
 ```
 
 ### Techniques
 
 | Area | Implementation |
 |---|---|
-| Search | MiniMax + Alpha-Beta pruning with iterative deepening; depth 9 for White, 10 for Black, minus 2 during the first eight moves |
-| Threat search | `vcfFindWin()` continuous-four (VCF) search |
+| Search | MiniMax + Alpha-Beta pruning with iterative deepening up to a per-move node limit; late candidates are searched at reduced depth |
+| Threat search | `vcfRootMate()` continuous-four (VCF) search |
 | Transposition table | Zobrist hashing, 2^20 entries, always-replace |
-| Move ordering | `sortMoves()` + `quickEvaluate()` heuristic scoring |
+| Move ordering | `fbScore()` attack and defence score, plus the transposition-table move, killer moves and history scores |
 | Pattern recognition | Precomputed 3^10 pattern table; `checkLine()` classifies 14 pattern types by lookup |
-| Incremental state | `windowIdx`, `stoneList` and `neighborCount` updated on every place and undo |
+| Incremental state | `fastBoard` stores each cell's patterns, threat class and score; a move updates only the cells that change |
 | Evaluation weights | Pattern counts and a threat table, trained on self-play results |
 | Foul detection | `checkUnValid()` detects double-three, double-four and overline |
 
@@ -153,10 +152,11 @@ metis-gomoku/
 │   │   ├── types.h            shared types and constants
 │   │   ├── zobrist.c/.h       Zobrist hashing and transposition table
 │   │   ├── pattern.c/.h       pattern table construction
-│   │   ├── boardstate.c/.h    incremental board state, place and undo
+│   │   ├── fastboard.c/.h     incremental board: patterns, candidates, evaluation
+│   │   ├── boardstate.c/.h    place and undo in sync with the board
 │   │   ├── lines.c/.h         pattern classification, fouls
-│   │   ├── eval.c/.h          static evaluation
-│   │   ├── movegen.c/.h       candidate generation and ordering
+│   │   ├── eval.c/.h          win check, reference evaluation
+│   │   ├── movegen.c/.h       candidate generation, test reference
 │   │   ├── vcf.c/.h           VCF threat search
 │   │   └── search.c/.h        iterative-deepening Alpha-Beta search
 │   ├── tests/                 pytest suite

@@ -18,11 +18,17 @@ LIB_DIR = os.path.join(SRC_DIR, "lib")
 AI_UNITY_C = os.path.join(LIB_DIR, "ai_unity.c")
 AI_DLL = os.path.join(SRC_DIR, "ai.dll")
 
+sys.path.insert(0, LIB)
+import engine_duel  # noqa: E402
+import replay_moves  # noqa: E402
+
 EPILOG = """\
 想知道的事 -> 用哪個子命令
 
-  改動有沒有改變走法        moves      行為保持型的改動應該全 SAME
+  改動有沒有改變走法        moves      行為保持型的改動應該全 SAME，
+                                       加 --node-limit 改用局面檔逐手比對
   改動有沒有讓棋力退步      strength   走法本來就會不同時只能看勝率
+  兩個設定誰比較強          duel       多程序對打，可對 Rapfi
   每手最壞要等多久          movestats  讀 strength --stats 的 CSV
   下一個該優化誰            budget     各函數存取盤面資料幾次、各佔多少
   checkLine 每次讀幾格      cells      只量 checkLine，兩個版本對比
@@ -50,7 +56,13 @@ def run_script(script, args):
 def cmd_moves(a):
     baseline = need(resolve(a.baseline), "基準 dll")
     new = need(resolve(a.new), "新版 dll")
-    return run_script("ab_fresh.py", [baseline, new])
+    if a.node_limit is None:
+        if a.positions or a.jobs is not None or a.show is not None:
+            sys.exit("bench: --positions、--jobs、--show 要搭配 --node-limit，0 表示不限節點")
+        return run_script("ab_fresh.py", [baseline, new])
+    return replay_moves.run(baseline, new, a.node_limit, a.positions,
+                            4 if a.jobs is None else a.jobs,
+                            10 if a.show is None else a.show)
 
 
 def cmd_strength(a):
@@ -125,6 +137,13 @@ def main():
                                    "全 SAME。出現 DIFF 先確認基準選對，見 README 陷阱 2。")
     m.add_argument("baseline", help="基準 dll，例如 ./ai_v3_0.dll")
     m.add_argument("new", nargs="?", default=AI_DLL, help="新版 dll，預設 src/ai.dll")
+    m.add_argument("--node-limit", type=engine_duel.non_negative_int,
+                   help="改用局面檔逐手比對走法、節點數與深度，兩邊都設這個節點上限，0 表示不限")
+    m.add_argument("--positions", action="append", metavar="檔案",
+                   help="局面檔，可重複，預設 data/seq.txt 與 data/single.txt")
+    m.add_argument("--jobs", type=engine_duel.positive_int, help="局面檔模式的程序數，預設 4")
+    m.add_argument("--show", type=engine_duel.non_negative_int,
+                   help="最多列出幾局的差異局面，預設 10")
     m.set_defaults(func=cmd_moves)
 
     s = sub.add_parser("strength", help="棋力有沒有退步",
@@ -137,6 +156,13 @@ def main():
                    help="其餘參數轉給 selfplay：[games] [--quiet] [--pgn <file>] "
                         "[--stats <csv>] [--node-limit N]")
     s.set_defaults(func=cmd_strength)
+
+    d = sub.add_parser("duel", help="兩個設定誰比較強、多用多少 CPU",
+                       description="多程序對打，每組開局黑白互換。兩邊各自設定節點上限，"
+                                   "B 方可以是 Rapfi。列出得分率、以開局為單位的 95% 誤差、"
+                                   "每手 CPU、節點數與最慢一手。")
+    engine_duel.add_arguments(d)
+    d.set_defaults(func=engine_duel.run)
 
     ms = sub.add_parser("movestats", help="每手耗時與節點數的分布",
                         description="讀 strength --stats 產生的 CSV，列出各引擎每手秒數與節點數的"

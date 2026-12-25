@@ -20,7 +20,7 @@ int maxRunAt(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player, int *has
          -3/-4/-6 = 黑棋禁手（三三/四四/長連） */
 int judgeMove(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player);
 
-// 直接查 patternTable 四個方向，只認 5、15 兩個代碼；endGame、listFivePoints 共用
+// 落子即成五（白棋含長連），一律直接讀盤面；測試的參考實作
 bool winsAt(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player);
 
 /* 檢查指定位置是否有棋子/落子後是否形成禁手

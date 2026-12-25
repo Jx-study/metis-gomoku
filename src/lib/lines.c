@@ -2,12 +2,9 @@
 #include "pattern.h"
 #include "boardstate.h"
 
-#ifdef WINDOW_IDX_CHECK
-#include <assert.h>
-#endif
-
 // 檢查該位置落子后的連綫數
-// 四個方向各查一次棋型表，命中的棋型 index 累加進 my_line
+// 四個方向各查一次，命中的棋型 index 累加進 my_line
+// 搜索期間讀 fastBoard，此時該格不可以是對手棋子
 void checkLine(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player, int my_line[16]) {
     ensurePatternTable();
 
@@ -15,26 +12,17 @@ void checkLine(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player, int my
     int dy[] = {0, 1, 1, 1};
 
     for (int i = 0; i < 4; i++) {
-        int idx = idxValid ? windowIdx[player - 1][y][x][i]
-                            : encodeWindow(board, x, y, dx[i], dy[i], player);
-        int code = patternTable[idx];
+        int code = idxValid ? fastBoard.code[y * BOARD_MAX + x][i][player - 1]
+                            : patternTable[encodeWindow(board, x, y, dx[i], dy[i], player)];
         if (code) my_line[code]++;
     }
 }
 
 // 計算棋盤自己和對手的縂連綫數量
-// 搜索期間每顆棋子必落在 box 內，box 篩不掉任何一顆，idxValid 時改走 stoneList，
-// 掃描路徑留給 checkUnValid 從 Python 進來的冷路徑（idxValid 為 false）
+// 搜索期間直接加上 fastBoard 的計數，掃描路徑留給不經過搜索的呼叫
 void checkNow(int board[BOARD_MAX][BOARD_MAX], int minX, int maxX, int minY, int maxY, int player, int my_now[16]) {
     if (idxValid) {
-        int p = player - 1;
-        for (int i = 0; i < stoneCount[p]; i++) {
-#ifdef WINDOW_IDX_CHECK
-            int x = stoneList[p][i] % BOARD_MAX, y = stoneList[p][i] / BOARD_MAX;
-            assert(minX <= x && x <= maxX && minY <= y && y <= maxY);
-#endif
-            checkLine(board, stoneList[p][i] % BOARD_MAX, stoneList[p][i] / BOARD_MAX, player, my_now);
-        }
+        for (int k = 2; k < 16; k++) my_now[k] += fastBoard.counts.lineCount[player - 1][k];
         return;
     }
 
@@ -156,6 +144,7 @@ static int threeSpotsInDirection(int board[BOARD_MAX][BOARD_MAX], int x, int y,
           0 = 已有棋子
          -3/-4/-6 = 黑棋禁手（三三/四四/長連） */
 int judgeMove(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player) {
+    if (idxValid) return fbJudge(&fastBoard, y * BOARD_MAX + x, player);
     if (board[y][x] != 0) return 0;
     int line[16] = {0};
     checkLine(board, x, y, player, line);
@@ -168,20 +157,15 @@ int judgeMove(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player) {
             // 9.3：雙三只在兩個以上的三都能推進到合法活四時才禁手；
             // 逐方向找出貢獻三的活四點，先真的落下 (x,y) 這顆子，
             // 讓活四點的窗口能看見它，再模擬落子遞迴判定該點合不合法
-            // 搜索期間 idxValid==true 時 checkLine 只讀 windowIdx 不看 board，
-            // 必須走 placeStone/removeStone 同步索引；冷路徑 windowIdx 未經
-            // rebuildWindowIndex 初始化，不能對它做增量調整，直接寫 board 即可
-            // （encodeWindow 即時重掃 board，不依賴 windowIdx）
             int dxT[] = {1, 1, 0, -1};
             int dyT[] = {0, 1, 1, 1};
             int advanceable = 0;
-            if (idxValid) placeStone(board, x, y, player);
-            else board[y][x] = player;
+            board[y][x] = player;
             for (int i = 0; i < 4 && advanceable < 2; i++) {
                 int cellsT[11];
                 loadWindow(board, x, y, dxT[i], dyT[i], player, cellsT);
                 int code = classifyWindow(cellsT);
-                if (code != 3 && code != 9 && code != 11 && code != 13) continue;
+                if (!isThreeCode(code)) continue;
                 int spotX[2], spotY[2];
                 int n = threeSpotsInDirection(board, x, y, dxT[i], dyT[i], player, spotX, spotY);
                 for (int k = 0; k < n; k++) {
@@ -191,8 +175,7 @@ int judgeMove(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player) {
                     if (r == 1) { advanceable++; break; }   // 這個三能推進到合法活四
                 }
             }
-            if (idxValid) removeStone(board, x, y);
-            else board[y][x] = 0;
+            board[y][x] = 0;
             if (advanceable >= 2) return -3;
         }
         // 四四逐方向數四，碼加總會把同一條線上的兩個四算成一個，見 renju-rules.md
@@ -212,7 +195,8 @@ int judgeMove(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player) {
     return 1;
 }
 
-// 直接查 patternTable 四個方向，索引與 checkLine 一致，但跳過 line[16] 的清零與累加，只認 5、15 兩個代碼
+// 只認四個方向的 5、15 兩個代碼，一律直接讀盤面
+// 搜索改讀 fastBoard 的 FB_FIVE 集合，這裡留作測試的參考實作
 // 語意須與 judgeMove 逐項對得上：成五與白棋長連 true，黑棋長連與其餘一律 false
 bool winsAt(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player) {
     ensurePatternTable();
@@ -221,9 +205,7 @@ bool winsAt(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player) {
     int dy[] = {0, 1, 1, 1};
 
     for (int i = 0; i < 4; i++) {
-        int idx = idxValid ? windowIdx[player - 1][y][x][i]
-                            : encodeWindow(board, x, y, dx[i], dy[i], player);
-        int code = patternTable[idx];
+        int code = patternTable[encodeWindow(board, x, y, dx[i], dy[i], player)];
         if (code == 5) return true;
         if (code == 15 && player == 2) return true;
     }

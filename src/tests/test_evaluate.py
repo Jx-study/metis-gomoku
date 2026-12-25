@@ -1,6 +1,6 @@
 """靜態評估 `evaluate` 與威脅旗標 `threatFlags` 測試。
 
-兩個函數只讀增量表，所以每個盤面都先重建三張表並設定 `idxValid`。
+兩個函數只讀增量盤面，所以每個盤面都先重建並設定 `idxValid`。
 行棋方由子數推導，測試盤面的黑白子數必須相等或黑多一顆。
 
 需要先編譯共享庫（python utils/build.py），找不到時整個模組會被 skip。
@@ -34,16 +34,14 @@ class Engine:
         self.valid = ctypes.c_bool.in_dll(lib, "idxValid")
 
     def load(self, stones):
-        """放上 (x, y, 顏色) 並重建增量表。"""
+        """放上 (x, y, 顏色) 並重建增量盤面。"""
         black = sum(p == BLACK for _, _, p in stones)
         assert 2 * black - len(stones) in (0, 1), "場景擺錯：子數不合"
         board = self.board_type()
         for x, y, p in stones:
             assert board[y][x] == 0, "場景擺錯：棋子重疊"
             board[y][x] = p
-        self.lib.rebuildWindowIndex(board)
-        self.lib.rebuildNeighborCount(board)
-        self.lib.rebuildStoneList(board)
+        self.lib.rebuildBoardState(board)
         self.valid.value = True
         return board
 
@@ -68,6 +66,7 @@ def _reset_idx_valid(engine):
 def _slow_flags(engine, board, player):
     """逐格以 checkLine 與 winsAt 計算，不使用威脅類別的查表。"""
     n, flags = engine.n, 0
+    engine.valid.value = False   # 讓 checkLine 直接讀盤面，與增量盤面獨立
     for y in range(n):
         for x in range(n):
             near = any(board[j][i] for j in range(max(0, y - 2), min(n, y + 3))
@@ -86,6 +85,7 @@ def _slow_flags(engine, board, player):
                 flags |= DOUBLE_FOUR if fours + threes >= 2 else FOUR
             elif threes >= 2:
                 flags |= DOUBLE_THREE
+    engine.valid.value = True
     return flags
 
 

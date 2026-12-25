@@ -3,6 +3,7 @@
    正式編譯（gcc -shared ... *.c）不使用這份檔案，會與各模組個別編譯衝突。 */
 #include "zobrist.c"
 #include "pattern.c"
+#include "fastboard.c"
 #include "boardstate.c"
 #include "lines.c"
 #include "eval.c"

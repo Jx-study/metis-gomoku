@@ -13,7 +13,7 @@ y=9 這一行擺出 `..WW.W..`（兩端皆空的跳三，`classifyWindow` 碼 11
    這一層有沒有把它撿起來。
 
 需要先編譯共享庫：
-    cd src && gcc -I lib -shared -o ai.dll -fPIC lib/zobrist.c lib/pattern.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
+    cd src && gcc -I lib -shared -o ai.dll -fPIC lib/zobrist.c lib/pattern.c lib/fastboard.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
 找不到時整個模組會被 skip。
 """
 import ctypes
@@ -41,7 +41,7 @@ LIB_PATH = os.path.join(SRC_DIR, _lib_filename())
 
 pytestmark = pytest.mark.skipif(
     not os.path.exists(LIB_PATH),
-    reason=f"{_lib_filename()} 未編譯；先執行 gcc -I lib -shared -o ai.dll -fPIC lib/zobrist.c lib/pattern.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c",
+    reason=f"{_lib_filename()} 未編譯；先執行 gcc -I lib -shared -o ai.dll -fPIC lib/zobrist.c lib/pattern.c lib/fastboard.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c",
 )
 
 
@@ -254,3 +254,31 @@ class TestWhiteOverlineDefense:
         black_four = [(2, 7), (9, 7), (3, 2), (4, 2), (5, 2), (6, 2)]
         stones = [(x, y, BLACK) for x, y in black_four] + self.WHITE_ROW
         assert [(x, y) for x, y, _ in sort_moves(stones, WHITE)] == [(5, 7)]
+
+
+class TestImmediateWinOrBlock:
+    """`endGame` 只回傳一個成五點，選點規則與禁手檢查都要正確。"""
+
+    # 直排 x=7：白 (7,8)-(7,11)，下端被黑擋住，唯一擋點是 (7,7)
+    WHITE_FOUR = [(7, y, WHITE) for y in (8, 9, 10, 11)] + [(7, 12, BLACK)]
+
+    def test_black_blocks_a_legal_point(self, sort_moves):
+        assert [m[:2] for m in sort_moves(self.WHITE_FOUR, BLACK)] == [(7, 7)]
+
+    def test_black_never_blocks_on_a_forbidden_point(self, sort_moves):
+        """擋點補上後橫排成六連，是長連禁手，不能當成擋點回傳。"""
+        row = [(x, 7, BLACK) for x in (4, 5, 6, 8, 9)]
+        moves = [m[:2] for m in sort_moves(self.WHITE_FOUR + row, BLACK)]
+        assert moves, "仍有其他合法點，候選不應為空"
+        assert (7, 7) not in moves
+
+    def test_smallest_x_wins_among_several_five_points(self, sort_moves):
+        """成五點 (10,2) 與 (3,9)：先比 x，不是先比 y。"""
+        stones = ([(x, 2, WHITE) for x in (6, 7, 8, 9)] + [(5, 2, BLACK)]
+                  + [(x, 9, WHITE) for x in (4, 5, 6, 7)] + [(8, 9, BLACK)])
+        assert [m[:2] for m in sort_moves(stones, WHITE)] == [(3, 9)]
+
+    def test_smallest_y_wins_when_x_is_equal(self, sort_moves):
+        """成五點 (10,2) 與 (10,9)：x 相同時取 y 較小者。"""
+        stones = [(x, y, WHITE) for y in (2, 9) for x in (6, 7, 8, 9)] + [(5, 2, BLACK), (5, 9, BLACK)]
+        assert [m[:2] for m in sort_moves(stones, WHITE)] == [(10, 2)]

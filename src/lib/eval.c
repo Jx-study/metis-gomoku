@@ -4,7 +4,9 @@
 #include "eval_weights.h"
 #include "lines.h"
 
-// 快速評估函數
+// 快速評估函數：單一空格的攻防分數
+// 搜索改用 fastBoard 的 fbScore，這裡留作對拍與測試的參考實作
+// 權重須與 fastboard.c 的 initAccWeight 相同
 int quickEvaluate(int board[BOARD_MAX][BOARD_MAX], int x, int y, int minX, int maxX, int minY, int maxY,int player) {
     // 根据进攻和防守策略评估位置的函数
     int total_score = 0, attack = 0, defence = 0;
@@ -66,69 +68,31 @@ int quickEvaluate(int board[BOARD_MAX][BOARD_MAX], int x, int y, int minX, int m
     return total_score;
 }
 
-// 單一空格的威脅類別，每格只取最高的一種；數值即旗標位元
-#define THREAT_FIVE        1   // 成五，白棋長連也算
-#define THREAT_LIVE_FOUR   2   // 活四
-#define THREAT_DOUBLE_FOUR 4   // 有四，且四與三合計至少兩個
-#define THREAT_FOUR        8   // 只有一個四
-#define THREAT_DOUBLE_THREE 16 // 沒有四，有兩個以上的三
-
-// [視角][四個方向的棋型碼，各佔 4 位元] 對應的威脅類別
-static unsigned char threatClass[2][1 << 16];
-
-static void ensureThreatClass(void) {
-    static bool threatClassReady = false;
-    if (threatClassReady) return;
-    for (int p = 0; p < 2; p++) {
-        for (int key = 0; key < (1 << 16); key++) {
-            int line[16] = {0};
-            for (int d = 0; d < 4; d++) line[(key >> (4 * d)) & 15]++;
-            int fours = line[8] + line[10] + line[12];
-            int threes = line[3] + line[9] + line[11] + line[13];
-            int cls = 0;
-            if (line[5] > 0 || (p == 1 && line[15] > 0)) cls = THREAT_FIVE;
-            else if (line[4] > 0) cls = THREAT_LIVE_FOUR;
-            else if (fours > 0) cls = (fours + threes >= 2) ? THREAT_DOUBLE_FOUR : THREAT_FOUR;
-            else if (threes >= 2) cls = THREAT_DOUBLE_THREE;
-            threatClass[p][key] = (unsigned char)cls;
-        }
-    }
-    threatClassReady = true;
-}
-
-// 視角 p 在所有空格上的威脅類別聯集
+// 視角 p 在所有空格上的威脅旗標，只能在 fastBoard 有效時呼叫
 // 不排除黑棋禁手點：權重依此定義訓練，改定義必須重新訓練
 int threatFlags(int board[BOARD_MAX][BOARD_MAX], int p) {
-    ensureThreatClass();
-    int flags = 0;
-    for (int y = 0; y < BOARD_MAX; y++) {
-        for (int x = 0; x < BOARD_MAX; x++) {
-            if (board[y][x] != 0 || neighborCount[y][x] == 0) continue;
-            int key = 0;
-            for (int d = 0; d < 4; d++) key |= patternTable[windowIdx[p][y][x][d]] << (4 * d);
-            flags |= threatClass[p][key];
-        }
-    }
-    return flags;
+    (void)board;
+    return fbThreatFlags(&fastBoard, p);
 }
 
 // 靜態評估：雙方棋型計數加威脅表，回傳 player 視角的分數
-// 只能在增量表有效時呼叫；行棋方由子數推導，黑白子數須相等或黑多一顆
+// 只能在 fastBoard 有效時呼叫
+// 行棋方由子數推導，黑白子數須相等或黑多一顆
 int evaluate(int board[BOARD_MAX][BOARD_MAX], int minX, int maxX, int minY, int maxY,int player) {
-    int side = (stoneCount[0] == stoneCount[1]) ? 0 : 1;
-    int now[2][16] = {{0}};
-    checkNow(board, minX, maxX, minY, maxY, 1, now[0]);
-    checkNow(board, minX, maxX, minY, maxY, 2, now[1]);
-
-    int score = threatWeight[side][threatFlags(board, 0)][threatFlags(board, 1)];
-    for (int p = 0; p < 2; p++) {
-        for (int k = 2; k < 16; k++) score += countWeight[side][p][k] * now[p][k];
-    }
+    (void)board; (void)minX; (void)maxX; (void)minY; (void)maxY;
+    const FbCounts *n = &fastBoard.counts;
+    int side = (n->stones[0] == n->stones[1]) ? 0 : 1;
+    int score = threatWeight[side][fbThreatFlags(&fastBoard, 0)][fbThreatFlags(&fastBoard, 1)];
+    score += n->evalSum[side];
     return side == player - 1 ? score : -score;
 }
 
 // 檢查是否有人勝利
 int checkWin(int board[BOARD_MAX][BOARD_MAX], int minX, int maxX, int minY, int maxY, int currentPlayer) {
+    if (idxValid) {
+        if (fbWon(&fastBoard, currentPlayer)) return currentPlayer;
+        return fbWon(&fastBoard, 3 - currentPlayer) ? 3 - currentPlayer : 0;
+    }
     int my_now[16] = {0}, op_now[16] = {0}; // 目前自己和对手的连线数
     checkNow(board, minX, maxX, minY,  maxY, currentPlayer, my_now);
     checkNow(board, minX, maxX, minY,  maxY, 3 - currentPlayer, op_now);

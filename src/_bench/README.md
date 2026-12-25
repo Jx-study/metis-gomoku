@@ -14,7 +14,7 @@ git show <commit>:src/ai.c > old.c
 gcc -shared -o old.dll -fPIC old.c
 ```
 
-`git show` 取出的是拆分前的單檔版本，直接編即可。若要從拆分後的當前程式碼編一顆對照 dll，要列出所有模組（見下方 `moves` 用法範例）。
+`git show` 取出的是拆分前的單檔版本，直接編即可。若基準是拆分後的提交，用該提交自己的 `build.py` 編（見下方 `moves` 用法範例）。
 
 - `../ai.dll` 是現行版，也是 `bench.py` 的預設對照組；基準 dll 找不到時會報錯
 - 棋盤大小一律向 dll 問（`getBoardMax()`），盤面座標以中心點的偏移表示，改了 `types.h`（`../lib/types.h`）的 `BOARD_MAX` 之後腳本不需要跟著改
@@ -26,14 +26,17 @@ gcc -shared -o old.dll -fPIC old.c
 
 | 子命令 | 回答的問題 | 實作 |
 |---|---|---|
-| `moves` | 走法有沒有變 | `lib/ab_fresh.py`（每盤面各開一個新 process）與它產生的 `lib/_one.py` |
+| `moves` | 走法有沒有變 | `lib/ab_fresh.py`（每盤面各開一個新 process）與它產生的 `lib/_one.py`；加 `--node-limit` 時為 `lib/replay_moves.py` |
 | `strength` | 棋力有沒有退步 | `lib/selfplay.py`、`lib/openings_rif.py`（RIF 開局池，含旋轉與鏡像變體） |
+| `duel` | 兩個設定誰比較強、多用多少 CPU | `lib/engine_duel.py`，對局流程與裁判重用 `lib/selfplay.py`、`lib/vs_brain.py` |
 | `movestats` | 每手要等多久 | `lib/move_stats.py`（讀 `strength --stats` 的 CSV） |
 | `budget` | 下一個該優化誰 | `lib/count_budget.py` |
 | `cells` | `checkLine` 每次讀幾格 | `lib/count_cells.py` |
 | `hotspots` | 各函數被呼叫幾次 | `lib/gen_profiled.py`、`lib/ai_profiled.c`、`lib/benchmark_ai.py` |
 
 - `lib/positions.py` 是量測用盤面清單的唯一定義處，`budget` 與 `hotspots` 共用
+- `lib/limited_engine.py` 負責節點上限、CPU 計時與 dll 複本，`duel` 與 `moves` 的局面檔模式共用
+- `data/` 是內附的局面檔與開局檔，見下方「資料檔」
 - `lib/ai_profiled.c` 是插樁的 wrapper 層，不含引擎邏輯的複本
 - `lib/` 裡的模組都留著 `__main__` 區塊，除錯時可以 `python lib/count_budget.py` 直接跑，但文件與流程一律走 `bench.py`，路徑處理與參數檢查都在那裡
 
@@ -53,8 +56,20 @@ git show <commit>:src/ai.c > base.c
 gcc -shared -o base.dll -fPIC base.c
 python bench.py moves ./base.dll        # 新版預設 ../ai.dll
 
-# 若基準也要從拆分後的程式碼編（例如只差某個模組的一項改動），列出全部模組：
-gcc -I lib -shared -o base.dll -fPIC lib/zobrist.c lib/pattern.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
+# 若基準是拆分後的提交，取出該提交的 src/，用它自己的 build.py 編，模組清單才會對：
+mkdir base_tree
+git -C ../.. archive <commit> src | tar -x -C base_tree
+python base_tree/src/utils/build.py
+cp base_tree/src/ai.dll base.dll       # base_tree 用完可刪
+
+# 用局面檔逐手比對走法、節點數與深度，兩邊設相同的節點上限
+python bench.py moves ./base.dll ./new.dll --node-limit 20000 --jobs 8
+python bench.py moves ./base.dll ./new.dll --node-limit 20000 --positions my.txt --show 5
+
+# 多程序對打，兩邊各自設定節點上限
+python bench.py duel ./new.dll@450000 ./base.dll@700000 --count 60 --jobs 6 --out result.json
+# 對 Rapfi，執行檔自備
+python bench.py duel ./new.dll@450000 rapfi@1000 --rapfi <執行檔路徑> --count 60 --jobs 6
 
 # 棋力有沒有退步
 cp ../ai.dll ./new.dll                 # 兩個路徑必須是不同檔案，new.dll 用完可刪
@@ -68,7 +83,7 @@ python bench.py movestats moves.csv --target 5
 # （unity build，一串 #include 各模組 .c，展開後供插樁腳本讀取，不用於正式編譯）
 python bench.py budget                 # 量現行 ../lib/ai_unity.c
 git show <commit>:src/ai.c > base.c
-python bench.py budget base.c          # 量歷史單檔版本，兩次輸出自己比
+python bench.py budget base.c          # 量沒有增量表的歷史單檔版本，兩次輸出自己比
 
 # checkLine 每次讀幾格；基準必須明確指定，通常取自拆分前的歷史提交
 python bench.py cells base.c
@@ -83,12 +98,65 @@ pytest 讀 repo 根目錄的 `pytest.ini`，要在根目錄執行：
 pytest src/tests/test_zobrist.py
 ```
 
+## 局面檔比對（`moves --node-limit`）
+
+- 不加 `--node-limit` 時，`moves` 只跑原本的三個盤面
+- `--node-limit 0` 表示不限節點；`--positions` 可重複，預設為 `data/seq.txt` 與 `data/single.txt`
+- 同一局連續的局面沿用置換表，換局才清空
+- 走法、節點數、深度任一項不同就算差異；走法相同、兩邊都沒進主搜索、只有節點數不同時，另外計數
+- 每局只列第一個差異。之後兩邊的置換表內容已經不同，後面的差異可能只是連帶結果
+- 要重現某個差異，需從該局的第一個局面開始重播，單獨跑那一個局面不一定重現
+- 第 2 手略過，因為引擎在這一手隨機落子
+- 兩顆 dll 都要有 `setNodeLimit`、`getNodeLimit`、`getSearchNodes`、`getSearchDepth`
+
+## 多程序對打（`duel`）
+
+- `--openings` 指定開局檔，`--start` 與 `--count` 指定範圍，超出檔案的組數會報錯
+- 每組開局下兩局，黑白互換；兩局不獨立，所以 95% 誤差以開局為單位
+- 兩邊可以是同一顆 dll 配不同上限，工具會自動複製成不同檔名
+- 裁判為 `lib/vs_brain.py` 的 Python Renju 裁判，含三三、四四、長連
+- 下滿 160 手判和
+- `--out` 的 JSON 含每局走法與每手的 `[手數, CPU, 節點數]`；`complete` 為 `false` 表示對打中止，只有部分結果
+- 引擎當掉、Rapfi 逾時或異常結束時，整批中止並以非 0 結束，不計算得分率
+
+CPU 用量：
+
+- Windows 以 `QueryThreadCycleTime` 計執行緒週期數，其他平台以執行緒 CPU 時間計毫秒，兩種單位不能互比
+- 週期數仍受其他程式與程序數影響，不要跨次比較絕對值；同一次執行的 A/B 比值較穩定，但也有波動，小差異不可採信
+
+Rapfi：
+
+- 只能放在 B 方，單執行緒，以 `max_node` 限制，不用毫秒
+- 每組開局各開一個新程序，結果不受執行順序影響
+- CPU 與節點數無法取得，只列最慢一手的實際時間
+
+## 資料檔
+
+| 檔案 | 內容 | 來源 |
+|---|---|---|
+| `data/seq.txt` | 60 局的連續局面，1,115 手 | 同一引擎深度 11 對深度 9 的對打，取深度 9 那一方的每一手 |
+| `data/single.txt` | 510 個獨立局面，每局一個 | 上述對打的其他對局，以及引擎對 Rapfi 的對局，每局隨機抽一手 |
+| `data/open_screen.json` | 300 組開局，5 到 9 手 | 由 RIF 開局隨機延伸，去除對稱重複，只留 Rapfi 判斷輪到方勝率在 30% 到 70% 的開局 |
+
+局面檔每行一個局面，欄位以空白分隔，相鄰且局號相同的行視為同一局：
+
+```
+局號 手數 行棋方 子數 x y 顏色 x y 顏色 ...
+```
+
+- 手數為子數加 1；行棋方與顏色都是黑 1、白 2；座標從 0 開始
+
+開局檔是 JSON，最外層為開局清單，每組開局是依落子順序排列的 `[x, y, 顏色]`，黑先交替，至少 3 手。
+
+`open_screen.json` 已經用來挑選搜索參數，不能當正式驗證用的開局。
+
 ## 該用 `moves` 還是 `strength`
 
 | 改動性質 | 用哪個 | 判準 |
 |---|---|---|
 | 行為保持（重構、整數化、效能優化） | `moves` | 走法必須完全相同 |
 | 刻意改變棋力（權重、排序、搜索策略） | `strength` | 走法本來就會不同，只能看勝率 |
+| 改變棋力，且要設節點上限、比較 CPU 或對 Rapfi | `duel` | 得分率與誤差，搭配 CPU 比 |
 
 對調權重這類改動跑 `moves` 只會得到一堆 `DIFF`，對判斷棋力沒有幫助。
 
@@ -106,17 +174,23 @@ pytest src/tests/test_zobrist.py
 
 目標函數若改名或改簽名，`gen_profiled.py` 會以非 0 結束並印出是哪個函數抽不到簽名。
 
-插樁的函數：`miniMax`（遞迴，只計次）、`sortMoves`、`endGame`、`evaluate`、`quickEvaluate`、`checkWin`、`checkLine`、`judgeMove`、`hasAdjacentPiece`、`maxRunAt`。
+插樁的函數：
 
-計時用 `QueryPerformanceCounter`；`clock()` 在 Windows 的粒度太粗，量 `checkLine` 會全部讀成 0。
+- 搜索：`miniMax`（遞迴，只計次）、`vcfRootMate`、`vcfLeafMate`
+- 候選與防守應手：`fbListLegal`、`fbListFours`、`fbListFoulMakers`
+- 盤面：`fbEvaluate`、`fbScore`、`fbJudge`、`fbPlace`、`fbRemove`
+
+`checkLine`、`genMoves`、`evaluate` 等直接讀盤面的函數只供規則入口與測試使用，搜索不經過它們，所以不插樁。
+
+計時用 `QueryPerformanceCounter`；`clock()` 在 Windows 的粒度太粗，量 `fbPlace` 會全部讀成 0。
 
 ### 數字的意義
 
-- 秒數是 inclusive 且互相巢狀的（`checkLine` 被 `evaluate`、`sortMoves`、`endGame` 各處呼叫），不能相加當 100%
+- 秒數是 inclusive 且互相巢狀的（`fbListLegal` 呼叫 `fbJudge`，`fbJudge` 又呼叫 `fbPlace`），不能相加當 100%
 - 每一行讀作「該函數的總耗時佔這一手的比例」
 - 呼叫數上萬的函數，秒數已經不能用，這些列會標 `*`：只讀呼叫數，工作量改用 `bench.py budget`
 
-秒數失效是因為一對 `QueryPerformanceCounter` 比 `checkLine` 這種只有幾次陣列存取的函數還貴，插樁本身就蓋過被量的對象。
+秒數失效是因為一對 `QueryPerformanceCounter` 比 `fbScore` 這種只有幾次陣列存取的函數還貴，插樁本身就蓋過被量的對象。
 
 ## 確定性指標
 
@@ -124,17 +198,19 @@ pytest src/tests/test_zobrist.py
 
 `bench.py budget` 量整場搜索，盤面取自 `lib/positions.py`，與 `hotspots` 同一組：
 
-- 每個函數讀寫 `board`、`windowIdx`、`neighborCount`、`stoneList` 各幾次、各佔多少
-- `checkNow` 與候選迴圈的命中率
-- 增量維護划不划算的門檻判定
+- 每個函數讀寫 `board` 與 `fastBoard` 各欄位幾次、各佔多少
+- 每次落子平均改變幾格的棋型，這是增量維護的主要成本
+
+`budget` 與 `hotspots` 都不設節點上限，此時搜索以 `MAX_DEPTH` 封頂，不會用到迭代加深的層數上限。
 
 存取次數與呼叫數是自動計數，新增或改寫掃描會直接出現在報表，不必更新腳本：
 
 - 次數依原始碼的寫法計算，編譯器會合併的重複讀取照樣算兩次
 - 指標別名、`memset` 這類整塊操作、陣列傳入函數後改用別的參數名，這些存取無法計數，遇到就中止
-- `boardstate.h` 新增匯出陣列時，要加進 `lib/count_budget.py` 的 `ARRAYS`
+- `fastboard.h` 的 `FastBoard` 新增陣列欄位時，要加進 `lib/count_budget.py` 的 `FIELDS`
+- 落子的還原紀錄與整份複製的計數不計入
+- 含舊增量表（原始碼有 `idxValid`）的歷史單檔版本會中止，改用該提交自己的 `_bench` 量
 
-命中率靠比對原始碼文字的錨點。量現行引擎時錨點對不上會中止；量歷史單檔版本時只把該項標為未量。
 `../tests/test_bench_probes.py` 檢查 `budget`、`cells`、`hotspots` 的插樁對得到現行引擎。
 
 `bench.py cells` 只量 `checkLine`，兩個版本對比。它不跑 `aiRound`，而是用固定種子隨機鋪子掃四個密度（子數 8、18、50、80）；基準必須明確指定（不再有隱含預設），通常是拆分前的單檔歷史版本：
@@ -183,7 +259,7 @@ after  = ../lib/ai_unity.c（查表）
 
 **3. 耗時接近 0 的盤面是沒有搜索，不是搜索得快。**
 
-`hotspots` 與 `budget` 的部分盤面會被 `sortMoves` 開頭的 `endGame` 快速路徑短路（找到立即勝著就直接回傳），完全不進 minimax，時間不能用來判斷搜索效能。要量搜索就看 `quiet-*` 那三個沒有立即勝著的盤面（`moves` 用的也是這組）。
+`hotspots` 與 `budget` 的部分盤面有立即勝著，搜索入口的 `findForcedMove` 直接回傳，完全不進 `miniMax`，時間不能用來判斷搜索效能。要量搜索就看 `quiet-*` 那三個沒有立即勝著的盤面（`moves` 用的也是這組）。
 
 **4. selfplay 的勝率解析度有限。**
 

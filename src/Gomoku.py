@@ -36,7 +36,7 @@ class const:
     LEN = (NUM - 1) * GRID    # 棋盤的總長度
     MIDPOINT_X = BOARD_MAX // 2
     MIDPOINT_Y = BOARD_MAX // 2
-    AI_NODE_LIMIT = 700_000   # AI 每手的搜索節點上限，限制最長等待時間；0 表示不限
+    AI_NODE_LIMIT = 450_000   # AI 每手的搜索節點上限，限制最長等待時間；0 表示不限
 
     # --- 以下版面尺寸由棋盤大小推導，改 BOARD_MAX 時自動貼合 ---
     BOARD_END = MARGIN + LEN          # 棋盤右／下緣座標

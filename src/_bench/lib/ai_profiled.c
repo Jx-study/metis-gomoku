@@ -11,11 +11,11 @@
 #include <stdint.h>
 
 /* 生成檔：函數定義已改名為 prof_real_*，呼叫處維持原名，連結時綁到下方 wrapper。
-   ai.c 內部彼此的呼叫也會經過 wrapper，這是刻意的：checkLine 的耗時包含
-   它被 evaluate/genMoves/endGame 各處呼叫的部分。 */
+   ai.c 內部彼此的呼叫也會經過 wrapper，這是刻意的：fbPlace 的耗時包含
+   它被主搜索、算殺與 fbJudge 各處呼叫的部分。 */
 #include "ai_profiled_core.generated.c"
 
-/* 高解析度計時：clock() 在 Windows 上只有 ~15ms 粒度，量 checkLine 這種
+/* 高解析度計時：clock() 在 Windows 上只有 ~15ms 粒度，量 fbPlace 這種
    單次數十奈秒的函數會整片讀成 0。改用 QueryPerformanceCounter。 */
 #if defined(_WIN32)
   #include <windows.h>
@@ -39,126 +39,151 @@
   }
 #endif
 
-long long g_evaluateCalls      = 0;
-long long g_quickEvaluateCalls = 0;
-long long g_miniMaxCalls       = 0;
-long long g_genMovesCalls      = 0;
-long long g_endGameCalls       = 0;
-long long g_checkWinCalls      = 0;
-long long g_checkLineCalls     = 0;
-long long g_judgeMoveCalls     = 0;
-long long g_hasAdjacentCalls   = 0;
-long long g_maxRunAtCalls      = 0;
+long long g_miniMaxCalls = 0;
+long long g_vcfRootMateCalls = 0;
+long long g_vcfLeafMateCalls = 0;
+long long g_fbListLegalCalls = 0;
+long long g_fbListFoursCalls = 0;
+long long g_fbListFoulMakersCalls = 0;
+long long g_fbEvaluateCalls = 0;
+long long g_fbScoreCalls = 0;
+long long g_fbJudgeCalls = 0;
+long long g_fbPlaceCalls = 0;
+long long g_fbRemoveCalls = 0;
 
-static double g_evaluateSec      = 0.0;
-static double g_quickEvaluateSec = 0.0;
-static double g_genMovesSec      = 0.0;
-static double g_endGameSec       = 0.0;
-static double g_checkWinSec      = 0.0;
-static double g_checkLineSec     = 0.0;
-static double g_judgeMoveSec     = 0.0;
-static double g_hasAdjacentSec   = 0.0;
-static double g_maxRunAtSec      = 0.0;
+static double g_vcfRootMateSec = 0.0;
+static double g_vcfLeafMateSec = 0.0;
+static double g_fbListLegalSec = 0.0;
+static double g_fbListFoursSec = 0.0;
+static double g_fbListFoulMakersSec = 0.0;
+static double g_fbEvaluateSec = 0.0;
+static double g_fbScoreSec = 0.0;
+static double g_fbJudgeSec = 0.0;
+static double g_fbPlaceSec = 0.0;
+static double g_fbRemoveSec = 0.0;
 
 void resetProfileCounters(void) {
-    g_evaluateCalls = g_quickEvaluateCalls = g_miniMaxCalls = 0;
-    g_genMovesCalls = g_endGameCalls = g_checkWinCalls = 0;
-    g_checkLineCalls = g_judgeMoveCalls = 0;
-    g_hasAdjacentCalls = g_maxRunAtCalls = 0;
-    g_evaluateSec = g_quickEvaluateSec = g_genMovesSec = 0.0;
-    g_endGameSec = g_checkWinSec = g_checkLineSec = g_judgeMoveSec = 0.0;
-    g_hasAdjacentSec = g_maxRunAtSec = 0.0;
+    g_miniMaxCalls = 0;
+    g_vcfRootMateCalls = 0;
+    g_vcfRootMateSec = 0.0;
+    g_vcfLeafMateCalls = 0;
+    g_vcfLeafMateSec = 0.0;
+    g_fbListLegalCalls = 0;
+    g_fbListLegalSec = 0.0;
+    g_fbListFoursCalls = 0;
+    g_fbListFoursSec = 0.0;
+    g_fbListFoulMakersCalls = 0;
+    g_fbListFoulMakersSec = 0.0;
+    g_fbEvaluateCalls = 0;
+    g_fbEvaluateSec = 0.0;
+    g_fbScoreCalls = 0;
+    g_fbScoreSec = 0.0;
+    g_fbJudgeCalls = 0;
+    g_fbJudgeSec = 0.0;
+    g_fbPlaceCalls = 0;
+    g_fbPlaceSec = 0.0;
+    g_fbRemoveCalls = 0;
+    g_fbRemoveSec = 0.0;
 }
 
-double getEvaluateSeconds(void)      { return g_evaluateSec; }
-double getQuickEvaluateSeconds(void) { return g_quickEvaluateSec; }
-double getGenMovesSeconds(void)      { return g_genMovesSec; }
-double getEndGameSeconds(void)       { return g_endGameSec; }
-double getCheckWinSeconds(void)      { return g_checkWinSec; }
-double getCheckLineSeconds(void)     { return g_checkLineSec; }
-double getJudgeMoveSeconds(void)     { return g_judgeMoveSec; }
-double getHasAdjacentSeconds(void)   { return g_hasAdjacentSec; }
-double getMaxRunAtSeconds(void)      { return g_maxRunAtSec; }
+double getVcfRootMateSeconds(void) { return g_vcfRootMateSec; }
+double getVcfLeafMateSeconds(void) { return g_vcfLeafMateSec; }
+double getFbListLegalSeconds(void) { return g_fbListLegalSec; }
+double getFbListFoursSeconds(void) { return g_fbListFoursSec; }
+double getFbListFoulMakersSeconds(void) { return g_fbListFoulMakersSec; }
+double getFbEvaluateSeconds(void) { return g_fbEvaluateSec; }
+double getFbScoreSeconds(void) { return g_fbScoreSec; }
+double getFbJudgeSeconds(void) { return g_fbJudgeSec; }
+double getFbPlaceSeconds(void) { return g_fbPlaceSec; }
+double getFbRemoveSeconds(void) { return g_fbRemoveSec; }
 
-/* 巢狀耗時的處理：checkLine 由 evaluate/genMoves/endGame 等呼叫，
+/* 巢狀耗時的處理：fbPlace 由主搜索、算殺與 fbJudge 等呼叫，
    各自的秒數會重疊，不能直接相加當「總計 100%」。每個數字都是
    「該函數的 inclusive 總耗時佔單手 aiRound 的比例」，分開讀。
    miniMax 是遞迴的，只計次不計時（inclusive 時間等於整次搜索，無資訊）。
 
-   呼叫次數極高的函數（checkLine、judgeMove 一手可達數十萬次）的佔比含 profNow()
+   呼叫次數極高的函數（fbPlace、fbRemove 一手可達數十萬次）的佔比含 profNow()
    自身的開銷。這類函數的秒數不能用，只讀呼叫數，工作量改用 bench.py budget。 */
 
-int evaluate(int board[BOARD_MAX][BOARD_MAX], int minX, int maxX, int minY, int maxY, int player) {
-    g_evaluateCalls++;
-    double t0 = profNow();
-    int r = prof_real_evaluate(board, minX, maxX, minY, maxY, player);
-    g_evaluateSec += profNow() - t0;
-    return r;
-}
-
-int quickEvaluate(int board[BOARD_MAX][BOARD_MAX], int x, int y, int minX, int maxX, int minY, int maxY, int player) {
-    g_quickEvaluateCalls++;
-    double t0 = profNow();
-    int r = prof_real_quickEvaluate(board, x, y, minX, maxX, minY, maxY, player);
-    g_quickEvaluateSec += profNow() - t0;
-    return r;
-}
-
-int miniMax(int board[BOARD_MAX][BOARD_MAX], int depth, bool isMaximizing, int currentPlayer, int ai, int alpha, int beta, int minX, int maxX, int minY, int maxY) {
+int miniMax(int board[BOARD_MAX][BOARD_MAX], int player, int depth, int alpha, int beta, int ply) {
     g_miniMaxCalls++;
-    return prof_real_miniMax(board, depth, isMaximizing, currentPlayer, ai, alpha, beta, minX, maxX, minY, maxY);
+    return prof_real_miniMax(board, player, depth, alpha, beta, ply);
 }
 
-void genMoves(int board[BOARD_MAX][BOARD_MAX], Move* moves, int *count, int minX, int maxX, int minY, int maxY, int player) {
-    g_genMovesCalls++;
+int vcfRootMate(int board[BOARD_MAX][BOARD_MAX], int attacker, int *first) {
+    g_vcfRootMateCalls++;
     double t0 = profNow();
-    prof_real_genMoves(board, moves, count, minX, maxX, minY, maxY, player);
-    g_genMovesSec += profNow() - t0;
-}
-
-int endGame(int board[BOARD_MAX][BOARD_MAX], int *bestX, int *bestY, int minX, int maxX, int minY, int maxY, int currentPlayer, bool selfCanFive, bool oppCanFive) {
-    g_endGameCalls++;
-    double t0 = profNow();
-    int r = prof_real_endGame(board, bestX, bestY, minX, maxX, minY, maxY, currentPlayer, selfCanFive, oppCanFive);
-    g_endGameSec += profNow() - t0;
+    int r = prof_real_vcfRootMate(board, attacker, first);
+    g_vcfRootMateSec += profNow() - t0;
     return r;
 }
 
-int checkWin(int board[BOARD_MAX][BOARD_MAX], int minX, int maxX, int minY, int maxY, int currentPlayer) {
-    g_checkWinCalls++;
+int vcfLeafMate(int board[BOARD_MAX][BOARD_MAX], int attacker, int budget, int *used) {
+    g_vcfLeafMateCalls++;
     double t0 = profNow();
-    int r = prof_real_checkWin(board, minX, maxX, minY, maxY, currentPlayer);
-    g_checkWinSec += profNow() - t0;
+    int r = prof_real_vcfLeafMate(board, attacker, budget, used);
+    g_vcfLeafMateSec += profNow() - t0;
     return r;
 }
 
-void checkLine(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player, int my_line[16]) {
-    g_checkLineCalls++;
+int fbListLegal(FastBoard *b, int player, uint8_t cells[FB_CELLS]) {
+    g_fbListLegalCalls++;
     double t0 = profNow();
-    prof_real_checkLine(board, x, y, player, my_line);
-    g_checkLineSec += profNow() - t0;
-}
-
-int judgeMove(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player) {
-    g_judgeMoveCalls++;
-    double t0 = profNow();
-    int r = prof_real_judgeMove(board, x, y, player);
-    g_judgeMoveSec += profNow() - t0;
+    int r = prof_real_fbListLegal(b, player, cells);
+    g_fbListLegalSec += profNow() - t0;
     return r;
 }
 
-bool hasAdjacentPiece(int board[BOARD_MAX][BOARD_MAX], int x, int y) {
-    g_hasAdjacentCalls++;
+int fbListFours(const FastBoard *b, int player, uint8_t cells[FB_CELLS]) {
+    g_fbListFoursCalls++;
     double t0 = profNow();
-    bool r = prof_real_hasAdjacentPiece(board, x, y);
-    g_hasAdjacentSec += profNow() - t0;
+    int r = prof_real_fbListFours(b, player, cells);
+    g_fbListFoursSec += profNow() - t0;
     return r;
 }
 
-int maxRunAt(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player, int *hasFive) {
-    g_maxRunAtCalls++;
+int fbListFoulMakers(FastBoard *b, int c, uint8_t cells[FB_CELLS]) {
+    g_fbListFoulMakersCalls++;
     double t0 = profNow();
-    int r = prof_real_maxRunAt(board, x, y, player, hasFive);
-    g_maxRunAtSec += profNow() - t0;
+    int r = prof_real_fbListFoulMakers(b, c, cells);
+    g_fbListFoulMakersSec += profNow() - t0;
     return r;
+}
+
+int fbEvaluate(const FastBoard *b, int player) {
+    g_fbEvaluateCalls++;
+    double t0 = profNow();
+    int r = prof_real_fbEvaluate(b, player);
+    g_fbEvaluateSec += profNow() - t0;
+    return r;
+}
+
+int fbScore(const FastBoard *b, int c, int player) {
+    g_fbScoreCalls++;
+    double t0 = profNow();
+    int r = prof_real_fbScore(b, c, player);
+    g_fbScoreSec += profNow() - t0;
+    return r;
+}
+
+int fbJudge(FastBoard *b, int c, int player) {
+    g_fbJudgeCalls++;
+    double t0 = profNow();
+    int r = prof_real_fbJudge(b, c, player);
+    g_fbJudgeSec += profNow() - t0;
+    return r;
+}
+
+void fbPlace(FastBoard *b, int c, int player) {
+    g_fbPlaceCalls++;
+    double t0 = profNow();
+    prof_real_fbPlace(b, c, player);
+    g_fbPlaceSec += profNow() - t0;
+}
+
+void fbRemove(FastBoard *b, int c) {
+    g_fbRemoveCalls++;
+    double t0 = profNow();
+    prof_real_fbRemove(b, c);
+    g_fbRemoveSec += profNow() - t0;
 }

@@ -121,16 +121,17 @@ PROF_NOISY_CALLS = 100_000
 
 # 插樁的函數：(顯示名, 計數器符號, 取秒數的函數名或 None)
 PROFILED = [
-    ("miniMax",       "g_miniMaxCalls",       None),
-    ("genMoves",      "g_genMovesCalls",      "getGenMovesSeconds"),
-    ("endGame",       "g_endGameCalls",       "getEndGameSeconds"),
-    ("evaluate",      "g_evaluateCalls",      "getEvaluateSeconds"),
-    ("quickEvaluate", "g_quickEvaluateCalls", "getQuickEvaluateSeconds"),
-    ("checkWin",      "g_checkWinCalls",      "getCheckWinSeconds"),
-    ("checkLine",     "g_checkLineCalls",     "getCheckLineSeconds"),
-    ("judgeMove",     "g_judgeMoveCalls",     "getJudgeMoveSeconds"),
-    ("hasAdjacent",   "g_hasAdjacentCalls",   "getHasAdjacentSeconds"),
-    ("maxRunAt",      "g_maxRunAtCalls",      "getMaxRunAtSeconds"),
+    ("miniMax", "g_miniMaxCalls", None),
+    ("vcfRootMate", "g_vcfRootMateCalls", "getVcfRootMateSeconds"),
+    ("vcfLeafMate", "g_vcfLeafMateCalls", "getVcfLeafMateSeconds"),
+    ("fbListLegal", "g_fbListLegalCalls", "getFbListLegalSeconds"),
+    ("fbListFours", "g_fbListFoursCalls", "getFbListFoursSeconds"),
+    ("fbListFoulMakers", "g_fbListFoulMakersCalls", "getFbListFoulMakersSeconds"),
+    ("fbEvaluate", "g_fbEvaluateCalls", "getFbEvaluateSeconds"),
+    ("fbScore", "g_fbScoreCalls", "getFbScoreSeconds"),
+    ("fbJudge", "g_fbJudgeCalls", "getFbJudgeSeconds"),
+    ("fbPlace", "g_fbPlaceCalls", "getFbPlaceSeconds"),
+    ("fbRemove", "g_fbRemoveCalls", "getFbRemoveSeconds"),
 ]
 
 
@@ -139,12 +140,12 @@ def profile_hotspots(dll_path="./ai_profiled.dll"):
 
     整套流程由 `python bench.py hotspots` 代跑（生成、編譯、量測、刪掉生成物）。
 
-    這些秒數是 inclusive 且互相巢狀的（checkLine 被 evaluate/genMoves/endGame 呼叫），
+    這些秒數是 inclusive 且互相巢狀的（fbPlace 被 fbJudge 與算殺等呼叫），
     所以不能相加當 100%。每一行各自讀作「該函數的總耗時佔這一手的比例」。
     miniMax 是遞迴的，inclusive 時間等於整次搜索，因此只計次不計時。
 
-    標了 * 的列（呼叫數超過 PROF_NOISY_CALLS）秒數不能用：checkLine 這類函數現在
-    只有幾次陣列存取，一對 QueryPerformanceCounter 比它包住的函數還貴。
+    標了 * 的列（呼叫數超過 PROF_NOISY_CALLS）秒數不能用：fbRemove 這類函數
+    本身很短，一對 QueryPerformanceCounter 比它包住的函數還貴。
     這些列只讀呼叫數，工作量改用 bench.py budget。
     """
     lib = bind_lib(dll_path)
@@ -168,7 +169,7 @@ def profile_hotspots(dll_path="./ai_profiled.dll"):
         wall = time.perf_counter() - t0
 
         print(f"\n  {name}: wall={wall:.3f}s")
-        print(f"    {'function':<14}{'calls':>12}{'seconds':>10}{'share':>9}")
+        print(f"    {'function':<18}{'calls':>12}{'seconds':>10}{'share':>9}")
         noisy = False
         for fname, counter, getter in PROFILED:
             calls = ctypes.c_longlong.in_dll(lib, counter).value
@@ -177,9 +178,9 @@ def profile_hotspots(dll_path="./ai_profiled.dll"):
             if getter:
                 sec = getattr(lib, getter)()
                 share = (sec / wall * 100) if wall > 0 else 0
-                print(f"    {fname:<14}{calls:>12}{sec:>10.4f}{share:>7.1f}%{mark}")
+                print(f"    {fname:<18}{calls:>12}{sec:>10.4f}{share:>7.1f}%{mark}")
             else:
-                print(f"    {fname:<14}{calls:>12}{'-':>10}{'-':>8}{mark}")
+                print(f"    {fname:<18}{calls:>12}{'-':>10}{'-':>8}{mark}")
         if noisy:
             print("    * 秒數主要是插樁本身，只讀呼叫數；工作量請用 bench.py budget")
 
