@@ -211,7 +211,7 @@
   </ul>
   <figure>
     <div class="diagram" tabindex="0" role="region" aria-label="系統總覽圖，可橫向捲動"><img src="diagrams/overview.drawio.svg" width="1000" height="790" alt="桌面版與網頁版各有介面、GameController、GameState 與 Engine，分別透過共享庫與 engine.wasm 呼叫同一份 C 引擎。C 引擎分為對外接口、搜索、候選與評分、規則與盤面四層。"></div>
-    <figcaption>C 模組只呼叫同層或下層的模組。</figcaption>
+    <figcaption>C 模組只呼叫同層或下層的模組。例外是 <code>boardstate.c</code>：搜索落子與撤銷時，會更新 <code>zobrist.c</code> 的雜湊值。</figcaption>
   </figure>
   <h3>目錄</h3>
   <div class="scroll"><table>
@@ -342,7 +342,7 @@
     <tbody>
       <tr><td><code>getBoardMax</code></td><td><code>ai.c</code></td><td>讀取編譯時的棋盤邊長</td><td>邊長</td></tr>
       <tr><td><code>initZobristTable</code></td><td><code>zobrist.c</code></td><td>建立雜湊用的亂數表</td><td>無</td></tr>
-      <tr><td><code>initTranspositionTable</code></td><td><code>zobrist.c</code></td><td>清空置換表</td><td>無</td></tr>
+      <tr><td><code>initTranspositionTable</code></td><td><code>search.c</code></td><td>清空跨手保留的搜索狀態：置換表、已證明無解的盤面、歷史分數</td><td>無</td></tr>
       <tr><td><code>setNodeLimit</code></td><td><code>search.c</code></td><td>設定每手的搜索節點上限</td><td>無</td></tr>
       <tr><td><code>aiRound</code></td><td><code>ai.c</code></td><td>計算 AI 的下一手</td><td>座標；沒有合法落點時回傳 <code>(-1, -1)</code></td></tr>
       <tr><td><code>checkUnValid</code></td><td><code>lines.c</code></td><td>檢查某點能不能下</td><td>1 可落子；0 已有棋子；−3 三三；−4 四四；−6 長連</td></tr>
@@ -360,24 +360,30 @@
   <h2>搜索</h2>
   <p>搜索假設雙方都選對自己最好的下法，往後推算數手，再選出結果最好的一手。</p>
   <figure>
-    <div class="diagram" tabindex="0" role="region" aria-label="AI 下一手流程圖，可橫向捲動"><img src="diagrams/ai-move.drawio.svg" width="1000" height="850" loading="lazy" alt="左側是 aiRound 的流程：開局固定著法、重算狀態、產生候選、算殺、迭代加深。右側是 miniMax 每個節點的流程：檢查勝負、深度、置換表、產生候選、遞迴、剪枝、寫入置換表。"></div>
+    <div class="diagram" tabindex="0" role="region" aria-label="AI 下一手流程圖，可橫向捲動"><img src="diagrams/ai-move.drawio.svg" width="1000" height="850" loading="lazy" alt="左側是 aiRound 的流程：開局固定著法、重算狀態、檢查不必搜索的手、產生候選、迭代加深。右側是 miniMax 每個節點的流程：檢查勝負、深度、置換表、靜態分剪枝、產生候選、遞迴、剪枝、寫入置換表。"></div>
     <figcaption>左側每手執行一次。右側對搜索樹的每個節點執行一次。</figcaption>
   </figure>
   <ul>
+    <li><strong>不必搜索的手</strong>：自己能成五、必須擋對手成五、有必勝的四，或<a href="#vcf">根節點算殺</a>找到必勝時，直接落子。</li>
     <li><strong>迭代加深</strong>：從深度 1 逐層加深。上一層的最佳手在下一層最先搜索，讓剪枝更早發生。</li>
     <li><strong>Alpha-Beta 剪枝</strong>：當某個分支已確定不會被採用時，便提前停止搜索該分支。</li>
     <li><strong>PVS</strong>：假設第一個候選最好，其餘候選先做簡化檢查，結果可能更好時才完整搜索。</li>
-    <li><strong>Killer moves</strong>：記住同一層最近造成剪枝的兩手，優先於其他一般候選走法進行搜索。只影響搜索順序。</li>
-    <li><strong>Aspiration window</strong>：根節點先以前兩層（深度 − 2）的分數為中心，在窄範圍內搜索；若結果超出範圍，再放寬該側邊界重新搜索。</li>
-    <li><strong>Reverse futility</strong>：剩餘一層深度時，若靜態評估分數加上單手預估增益已足以剪枝，便不再展開候選走法。</li>
-    <li><strong>葉節點算殺</strong>：剩餘深度為 0 或 1 時，檢查輪到落子的一方是否有連續衝四的必勝走法，有就直接回傳必勝分數。剩餘一層時會先做 Reverse futility，未觸發剪枝才算殺。詳見<a href="#vcf">算殺</a>。</li>
-    <li><strong>深度</strong>：基準深度由 <code>MAX_DEPTH</code> 決定；AI 執黑時加 1，開局前八手減 2。</li>
-    <li><strong>節點上限</strong>：<code>setNodeLimit</code> 限制每手的搜索節點數，0 代表不限制。葉節點算殺的節點計入上限，根節點算殺不計入。兩個介面版本啟動時都設為 <code>AI_NODE_LIMIT</code>，用來限制最長等待時間。</li>
+    <li><strong>減深</strong>：排序越後面的候選，先以越淺的深度檢查，結果可能更好時才以原深度重搜。</li>
+    <li><strong>略過一般手</strong>：搜滿一定數量後，其餘一般手不再搜索。成四、做三，以及佔住對手活四或雙四的手不受限制。</li>
+    <li><strong>候選排序</strong>：置換表的最佳手最先，其餘依 <code>fbScore</code>，再加上 killer 與歷史分數。killer 是同一層最近造成剪枝的兩手；歷史分數記錄每個點過去造成剪枝的多寡。</li>
+    <li><strong>Aspiration window</strong>：根節點先以上一層的分數為中心，在窄範圍內搜索；若結果超出範圍，再放寬該側邊界重新搜索。</li>
+    <li><strong>Reverse futility</strong>：剩餘深度不多時，若靜態評估分數已足以剪枝，便不再展開候選走法。</li>
+    <li><strong>擋五不減深度</strong>：對手有成五點時應手只有一個，搜索它不消耗剩餘深度。</li>
+    <li><strong>防守必勝威脅</strong>：對手下一手能做出兩個成五點時，<code>genDefences</code> 只列出可能化解的應手：佔住該點、擋在成四的線上、自己先衝四，或讓該點變成黑棋禁手。</li>
+    <li><strong>葉節點算殺</strong>：剩餘深度用完時，檢查輪到落子的一方是否有連續衝四的必勝走法，有就回傳必勝分數。詳見<a href="#vcf">算殺</a>。</li>
+    <li><strong>節點上限</strong>：<code>setNodeLimit</code> 限制每手的搜索節點數，用來限制最長等待時間。兩個介面版本啟動時都設為 <code>AI_NODE_LIMIT</code>。葉節點算殺的節點計入上限，根節點算殺不計入。</li>
+    <li><strong>何時停止加深</strong>：勝負已定，或已用掉大部分節點時停止。上限為 0 代表不限節點，改以 <code>MAX_DEPTH</code> 限制深度，AI 執黑時加 1。</li>
   </ul>
+  <p>搜索途中達到上限時，仍採用目前找到的最佳手，不必退回上一層的結果：上一層的最佳手最先搜索，之後只有分數更高的手能取代它。若目前的手已證明必敗，則改下還沒證明必敗的候選。</p>
   <dl class="facts">
-    <div class="must"><dt>必須成立</dt><dd><ul><li>每次落子與撤銷必須成對，盤面與雜湊值都要還原。</li><li>達到節點上限時，必須捨棄未完成的那一層結果，且未搜完的節點不可寫入置換表。</li></ul></dd></div>
+    <div class="must"><dt>必須成立</dt><dd><ul><li>每次落子與撤銷必須成對，盤面與雜湊值都要還原。</li><li>達到節點上限後，未搜完的節點不可寫入置換表，回傳的分數也不可採用。</li><li>根節點只有在分數高於搜索範圍下界時才能換手。不高於下界的分數只是上界，不能用來比較。</li><li>防守應手不可漏列。漏掉能化解的手，會把守得住的局面判成必敗，並留在置換表。</li></ul></dd></div>
     <div><dt>檔案</dt><dd><a data-src="src/lib/search.c"></a></dd></div>
-    <div><dt>測試</dt><dd><code>test_node_limit.py</code>、<code>test_leaf_vcf.py</code>，加上 <a href="#verify">_bench</a> 的 <code>moves</code> 或 <code>strength</code></dd></div>
+    <div><dt>測試</dt><dd><code>test_node_limit.py</code>、<code>test_leaf_vcf.py</code>、<code>test_defence.py</code>，加上 <a href="#verify">_bench</a> 的 <code>moves</code> 或 <code>strength</code></dd></div>
   </dl>
 </section>
 
@@ -403,43 +409,44 @@
 
 <section id="movegen">
   <h2>候選走法</h2>
-  <p>棋盤空格很多，全部搜索的成本太高。<code>genMoves</code> 只考慮周圍 5×5 內有棋子的空格，依序做三件事：</p>
+  <p>棋盤空格很多，全部搜索的成本太高。搜索只考慮周圍 5×5 內有棋子的空格，分三步選出要搜的手：</p>
   <ol>
-    <li><strong>立即勝負</strong>：自己能成五，或必須擋對手成五時，只回傳那一點。</li>
-    <li><strong>策略規則</strong>：依雙方現有的三與四，加入進攻點與防守點，給予固定高分。</li>
-    <li><strong>一般評分</strong>：用 <code>fbScore</code> 為其餘空格評分。若策略規則已產生超過 4 個候選點，則略過此步驟。</li>
+    <li><strong>列出合法空格</strong>：<code>fbListLegal</code> 由增量盤面找出附近有子的空格，並排除黑棋的禁手點。</li>
+    <li><strong>評分</strong>：<code>fbScore</code> 計算每一格的攻防分數。</li>
+    <li><strong>排序與略過</strong>：搜索時加上排序加分，由高到低逐一取用，搜滿數量後略過一般手。詳見<a href="#search">搜索</a>。</li>
   </ol>
-  <p><code>selectTopMoves</code> 接著選出要搜索的候選點：根節點 12 個，其他節點 10 個。分數達到 <code>FORCING_SCORE</code> 的候選不受數量限制。</p>
+  <p>對手已有必勝威脅時不走這個流程，改由 <code>genDefences</code> 列出應手。</p>
+  <p><code>movegen.c</code> 的 <code>genMoves</code>、<code>selectTopMoves</code> 與 <code>sortMoves</code> 是另一套候選流程，目前只有測試使用，搜索不呼叫。</p>
   <dl class="facts">
-    <div class="must"><dt>必須成立</dt><dd><ul><li>黑棋的候選不可包含禁手點。</li><li>同分的候選走法須依座標排序，各平台才會選出相同走法。</li></ul></dd></div>
-    <div><dt>檔案</dt><dd><a data-src="src/lib/movegen.c"></a>；<code>fbGenMoves</code> 與 <code>fbScore</code> 在 <a data-src="src/lib/fastboard.c"></a></dd></div>
+    <div class="must"><dt>必須成立</dt><dd><ul><li>黑棋的候選不可包含禁手點。</li><li>附近沒有合法空格時，要改從整個棋盤找。只有整盤都沒有合法點，才能回傳沒有落點。</li><li>同分的候選走法須依座標排序，各平台才會選出相同走法。</li></ul></dd></div>
+    <div><dt>檔案</dt><dd><a data-src="src/lib/fastboard.c"></a>：<code>fbListLegal</code>、<code>fbScore</code>；<a data-src="src/lib/movegen.c"></a>：測試用的候選流程</dd></div>
     <div><dt>測試</dt><dd><code>test_sort_moves.py</code>、<code>test_select_top_moves.py</code>、<code>test_quick_evaluate.py</code></dd></div>
   </dl>
 </section>
 
 <section id="eval">
   <h2>局面評估</h2>
-  <p>搜索到達深度上限時，用 <code>evaluate</code> 估計局面好壞。分數由兩部分相加：</p>
+  <p>剩餘深度用完時，搜索用 <code>fbEvaluate</code> 估計局面好壞。分數由兩部分相加：</p>
   <ul>
     <li><strong>棋型計數</strong>：雙方每種棋型的數量乘上權重。</li>
-    <li><strong>威脅表</strong>：<code>threatFlags</code> 檢查每個空格，看雙方下在那裡能形成哪一類威脅，再用雙方的結果查表得到分數。</li>
+    <li><strong>威脅表</strong>：<code>fbThreatFlags</code> 檢查每個空格，看雙方下在那裡能形成哪一類威脅，再用雙方的結果查表得到分數。</li>
   </ul>
   <p>威脅分成五類，每個空格只取最高的一類：成五、活四、四與三合計至少兩個（含四四、四三）、單獨一個四、雙三。</p>
   <p>兩部分的權重都依輪到誰下分成兩組。同樣的棋型，輪到自己下與輪到對手下的價值不同。</p>
   <div class="scroll"><table>
     <thead><tr><th>函式</th><th>評分對象</th><th>使用時機</th></tr></thead>
     <tbody>
-      <tr><td><code>evaluate</code></td><td>整個盤面</td><td>搜索到底時</td></tr>
+      <tr><td><code>fbEvaluate</code></td><td>整個盤面</td><td>搜索到底時、Reverse futility</td></tr>
       <tr><td><code>fbScore</code></td><td>單一空格，攻與防的價值相加</td><td>候選排序</td></tr>
-      <tr><td><code>checkWin</code></td><td>整個盤面是否已有人獲勝</td><td>每個搜索節點、每次實際落子後</td></tr>
+      <tr><td><code>checkWin</code></td><td>整個盤面是否已有人獲勝</td><td>每次實際落子後</td></tr>
     </tbody>
   </table></div>
-  <p><code>evaluate</code> 的權重放在 <code>eval_weights.h</code>，以自對弈的勝負訓練，由 <code>make_weights.py</code> 產生，不要手改。<code>fbScore</code> 的權重是另外一組，寫在 <code>fastboard.c</code> 的 <code>initAccWeight</code>。</p>
-  <p><code>eval.c</code> 的 <code>quickEvaluate</code> 是 <code>fbScore</code> 的對照版本，直接查四個方向的棋型計算同一個分數，供測試比對，搜索不使用。</p>
-  <p><code>evaluate</code> 與 <code>fbScore</code> 的用途不同，權重不能共用。<code>evaluate</code> 判斷局面對誰有利，自己的威脅加分、對手的威脅扣分；<code>fbScore</code> 判斷一個點值不值得下，進攻或防守有價值都要排在前面，所以相加。</p>
+  <p><code>fbEvaluate</code> 的權重放在 <code>eval_weights.h</code>，以自對弈的勝負訓練，由 <code>make_weights.py</code> 產生，不要手改。<code>fbScore</code> 的權重是另外一組，寫在 <code>fastboard.c</code> 的 <code>initAccWeight</code>。</p>
+  <p><code>eval.c</code> 的 <code>quickEvaluate</code> 是 <code>fbScore</code> 的對照版本，直接查四個方向的棋型計算同一個分數，供測試比對，搜索不使用。<code>evaluate</code> 與 <code>fbEvaluate</code> 計算同一個分數，差別是由雙方子數推導輪到誰下，供測試與訓練工具使用。</p>
+  <p><code>fbEvaluate</code> 與 <code>fbScore</code> 的用途不同，權重不能共用。<code>fbEvaluate</code> 判斷局面對誰有利，自己的威脅加分、對手的威脅扣分；<code>fbScore</code> 判斷一個點值不值得下，進攻或防守有價值都要排在前面，所以相加。</p>
   <dl class="facts">
-    <div class="must"><dt>必須成立</dt><dd><ul><li><code>evaluate</code> 只能在增量盤面有效時呼叫，也就是搜索期間。</li><li>輪到誰下由雙方子數推導，所以黑白子數必須相等，或黑棋多一顆。</li><li><code>threatFlags</code> 不排除黑棋的禁手點，<code>checkNow</code> 對每顆棋子各統計一次棋型。權重依這些定義訓練，改變定義時必須重新訓練。</li><li><code>initAccWeight</code> 與 <code>quickEvaluate</code> 的權重必須相同，改一處要同時改另一處。</li><li>分數的絕對值必須低於 <code>DECIDED_SCORE</code>，否則搜索會當成已分勝負。</li></ul></dd></div>
-    <div><dt>檔案</dt><dd><a data-src="src/lib/eval.c"></a>；權重在 <code>eval_weights.h</code>，訓練工具在 <code>src/_bench/texel/</code></dd></div>
+    <div class="must"><dt>必須成立</dt><dd><ul><li><code>fbEvaluate</code> 與 <code>evaluate</code> 只能在增量盤面有效時呼叫。</li><li>使用 <code>evaluate</code> 時，黑白子數必須相等，或黑棋多一顆。</li><li><code>fbThreatFlags</code> 不排除黑棋的禁手點，<code>checkNow</code> 對每顆棋子各統計一次棋型。權重依這些定義訓練，改變定義時必須重新訓練。</li><li><code>initAccWeight</code> 與 <code>quickEvaluate</code> 的權重必須相同，改一處要同時改另一處。</li><li>分數的絕對值必須低於 <code>DECIDED_SCORE</code>，否則搜索會當成已分勝負。</li></ul></dd></div>
+    <div><dt>檔案</dt><dd><a data-src="src/lib/fastboard.c"></a>：<code>fbEvaluate</code>、<code>fbScore</code>；<a data-src="src/lib/eval.c"></a>：<code>checkWin</code> 與對照版本；權重在 <code>eval_weights.h</code>，訓練工具在 <code>src/_bench/texel/</code></dd></div>
     <div><dt>測試</dt><dd><code>test_evaluate.py</code>、<code>test_quick_evaluate.py</code>；改動權重後用 <a href="#verify">_bench</a> 的 <code>strength</code> 比較棋力</dd></div>
   </dl>
 </section>
@@ -468,7 +475,7 @@
 
 <section id="rules">
   <h2>勝負與禁手</h2>
-  <p><code>judgeMove</code> 負責判定單一落點的規則，落子檢查與算殺都使用它。搜索期間它改由 <code>fbJudge</code> 計算，候選產生也直接呼叫 <code>fbJudge</code>。下圖的 × 是禁手點，紅圈是可以下的落點。</p>
+  <p><code>judgeMove</code> 負責判定單一落點的規則，供落子檢查使用。搜索與算殺使用增量盤面的 <code>fbJudge</code>，規則相同。下圖的 × 是禁手點，紅圈是可以下的落點。</p>
   <div class="rules" id="rule-boards"></div>
   <p>判定順序：先看五連，再看長連，最後看三三與四四。五連與禁手同時形成時算勝。</p>
   <p>三三需多確認一步：兩個三都要能透過合法落點推進成活四，才算禁手。若推進點本身也是禁手，那個三就不計入。</p>
@@ -487,13 +494,13 @@
     <tbody>
       <tr><td><code>line</code>、<code>code</code></td><td>每格四個方向的棋型，黑白各一份</td><td>查棋型、找出改變的格子</td></tr>
       <tr><td><code>acc</code></td><td>每格四個方向的分數與三、四的數量總和</td><td>候選評分、威脅分類</td></tr>
-      <tr><td><code>set</code></td><td>每一類威脅有哪些空格</td><td>評估的威脅旗標、策略規則、算殺</td></tr>
+      <tr><td><code>set</code></td><td>每一類威脅有哪些空格</td><td>評估的威脅旗標、必勝與防守判斷、算殺</td></tr>
       <tr><td><code>counts</code></td><td>雙方已落子的棋型計數與加權和</td><td>局面評估、勝負判定</td></tr>
       <tr><td><code>occ</code></td><td>每列哪些位置有子</td><td>篩選 5×5 內有子的空格</td></tr>
     </tbody>
   </table></div>
   <dl class="facts">
-    <div class="must"><dt>必須成立</dt><dd><ul><li>搜索中一律用 <code>placeStone</code> 與 <code>removeStone</code> 修改盤面。</li><li><code>fastBoard</code> 只在搜索期間有效，由 <code>idxValid</code> 標示。其他時候直接讀盤面。</li><li>撤銷最後一手時從紀錄還原，以其他順序撤銷時重查四條線。兩種做法的結果必須與整盤重算相同。</li><li>棋盤不可超過 15 路。每條線以 64 位元存放，每格 4 位元。</li></ul></dd></div>
+    <div class="must"><dt>必須成立</dt><dd><ul><li>搜索與算殺一律用 <code>playStone</code> 與 <code>takeBack</code> 修改盤面，兩者會同時更新增量盤面與雜湊值。</li><li><code>fastBoard</code> 只在搜索期間有效，由 <code>idxValid</code> 標示。其他時候直接讀盤面。</li><li>撤銷最後一手時從紀錄還原，以其他順序撤銷時重查四條線。兩種做法的結果必須與整盤重算相同。</li><li>棋盤不可超過 15 路。每條線以 64 位元存放，每格 4 位元。</li></ul></dd></div>
     <div><dt>檔案</dt><dd><a data-src="src/lib/fastboard.c"></a>：資料結構與更新；<a data-src="src/lib/boardstate.c"></a>：與盤面同步的落子、撤銷入口</dd></div>
     <div><dt>測試</dt><dd><code>test_window_index.py</code></dd></div>
   </dl>
@@ -503,14 +510,14 @@
   <h2>置換表</h2>
   <p>不同的落子順序可能到達同一個盤面。置換表記住搜索過的盤面，避免重複計算。</p>
   <ul>
-    <li><strong>鍵值</strong>：Zobrist 雜湊。每個座標與顏色對應一個固定亂數，盤面的雜湊值是所有棋子亂數的 XOR。落子與撤銷各做一次 XOR。</li>
+    <li><strong>鍵值</strong>：Zobrist 雜湊。每個座標與顏色對應一個固定亂數，盤面的雜湊值是所有棋子亂數的 XOR。落子與撤銷各做一次 XOR。查表時再併入輪到誰下，同一盤面輪到不同方時分開記錄。</li>
     <li><strong>內容</strong>：搜索深度、分數、分數類型（精確值、上界、下界）、最佳手。</li>
     <li><strong>衝突</strong>：新紀錄直接覆蓋舊紀錄。</li>
     <li><strong>清空時機</strong>：程式啟動與重玩。悔棋時保留。</li>
   </ul>
-  <p>深度不足的紀錄其分數不可直接採用，但記錄的最佳手仍可用來決定搜索順序。</p>
+  <p>深度不足的紀錄其分數不可直接採用，但記錄的最佳手仍可用來決定搜索順序。已分勝負的分數與深度無關，深度不足也能採用。</p>
   <dl class="facts">
-    <div class="must"><dt>必須成立</dt><dd>逐手 XOR 更新的雜湊值，必須與重新掃描整個盤面算出的結果一致。每次搜索開始時會重算一次。</dd></div>
+    <div class="must"><dt>必須成立</dt><dd><ul><li>逐手 XOR 更新的雜湊值，必須與重新掃描整個盤面算出的結果一致。每次搜索開始時會重算一次。</li><li>勝負分數要以該盤面起算的手數存入，取出時再換算成距根節點的手數。直接存取會讓不同層的勝負距離錯亂。</li></ul></dd></div>
     <div><dt>檔案</dt><dd><a data-src="src/lib/zobrist.c"></a></dd></div>
     <div><dt>測試</dt><dd><code>test_zobrist.py</code></dd></div>
   </dl>
@@ -526,6 +533,7 @@
       <tr><td>網頁版流程、WASM 與共享函式庫一致</td><td><code>npm test</code>，在 <code>web/</code> 執行</td></tr>
       <tr><td>重構或加速後走法沒有改變</td><td><code>bench.py moves</code></td></tr>
       <tr><td>調整權重或搜索策略後棋力沒有退步</td><td><code>bench.py strength</code></td></tr>
+      <tr><td>兩個節點上限不同的設定誰比較強、多用多少 CPU</td><td><code>bench.py duel</code></td></tr>
       <tr><td>每手要等多久、節點上限該設多少</td><td><code>bench.py movestats</code></td></tr>
       <tr><td>搜索工作量是否減少</td><td><code>bench.py budget</code>、<code>bench.py cells</code></td></tr>
       <tr><td>各函式的呼叫次數</td><td><code>bench.py hotspots</code></td></tr>
@@ -578,7 +586,8 @@ npm run dev</code></pre>
       <tr><td>棋型分類</td><td><code>pattern.c</code></td><td>檢查 <code>fastboard.c</code>、<code>eval.c</code> 與 <code>movegen.c</code> 使用的棋型碼，跑 <code>strength</code></td></tr>
       <tr><td>評估權重</td><td><code>eval_weights.h</code>、<code>fastboard.c</code></td><td>跑 <code>strength</code>；改候選評分時，<code>initAccWeight</code> 與 <code>quickEvaluate</code> 要一起改，並重新確認 <code>FORCING_SCORE</code></td></tr>
       <tr><td>搜索加速，不改變走法</td><td><code>search.c</code> 等</td><td>跑 <code>moves</code>，走法必須完全相同</td></tr>
-      <tr><td>搜索深度、候選數量</td><td><code>types.h</code>、<code>search.c</code></td><td>跑 <code>strength</code>，並確認每手耗時</td></tr>
+      <tr><td>減深、剪枝與候選數量</td><td><code>search.c</code></td><td>跑 <code>strength</code>，並確認每手耗時</td></tr>
+      <tr><td>每手節點上限</td><td><code>Gomoku.py</code> 與 <code>wasm_engine.ts</code> 的 <code>AI_NODE_LIMIT</code></td><td>兩處須相同；跑 <code>strength</code> 與 <code>movestats</code></td></tr>
       <tr><td>棋盤大小</td><td><code>types.h</code> 的 <code>BOARD_MAX</code></td><td>重新編譯；最大 15 路，超過時編譯失敗；共用情境以 15 路撰寫，需另外調整</td></tr>
       <tr><td>新增 C 模組</td><td><code>src/lib/</code></td><td>加入 <code>build.py</code> 的 <code>MODULES</code> 與 <code>ai_unity.c</code></td></tr>
       <tr><td>讓介面呼叫新的 C 函式</td><td><code>Gomoku.py</code> 的 <code>Engine</code>、<code>wasm_engine.ts</code></td><td>宣告 ctypes 簽章；更新 <code>build_wasm.py</code> 的匯出清單與型別宣告</td></tr>

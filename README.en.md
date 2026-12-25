@@ -117,10 +117,10 @@ flowchart TD
 
 | Area | Implementation |
 |---|---|
-| Search | MiniMax + Alpha-Beta pruning with iterative deepening; depth 9 for White, 10 for Black, minus 2 during the first eight moves |
+| Search | MiniMax + Alpha-Beta pruning with iterative deepening up to a per-move node limit; late candidates are searched at reduced depth |
 | Threat search | `vcfRootMate()` continuous-four (VCF) search |
 | Transposition table | Zobrist hashing, 2^20 entries, always-replace |
-| Move ordering | `genMoves()` generates and scores candidates; `selectTopMoves()` picks the ones to search |
+| Move ordering | `fbScore()` attack and defence score, plus the transposition-table move, killer moves and history scores |
 | Pattern recognition | Precomputed 3^10 pattern table; `checkLine()` classifies 14 pattern types by lookup |
 | Incremental state | `fastBoard` stores each cell's patterns, threat class and score; a move updates only the cells that change |
 | Evaluation weights | Pattern counts and a threat table, trained on self-play results |
@@ -152,11 +152,11 @@ metis-gomoku/
 │   │   ├── types.h            shared types and constants
 │   │   ├── zobrist.c/.h       Zobrist hashing and transposition table
 │   │   ├── pattern.c/.h       pattern table construction
-│   │   ├── fastboard.c/.h     incremental board: patterns, threats, scores
+│   │   ├── fastboard.c/.h     incremental board: patterns, candidates, evaluation
 │   │   ├── boardstate.c/.h    place and undo in sync with the board
 │   │   ├── lines.c/.h         pattern classification, fouls
-│   │   ├── eval.c/.h          static evaluation
-│   │   ├── movegen.c/.h       candidate generation and ordering
+│   │   ├── eval.c/.h          win check, reference evaluation
+│   │   ├── movegen.c/.h       candidate generation, test reference
 │   │   ├── vcf.c/.h           VCF threat search
 │   │   └── search.c/.h        iterative-deepening Alpha-Beta search
 │   ├── tests/                 pytest suite
