@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.1](https://github.com/Jx-study/metis-gomoku/compare/v1.5.0...v1.5.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **search:** play the longest-surviving move when the search runs out of nodes ([669abdd](https://github.com/Jx-study/metis-gomoku/commit/669abdd7636ce6881b291a46d8581e293de03752))
+* **search:** play the longest-surviving move when the search runs out of nodes ([a69c7e8](https://github.com/Jx-study/metis-gomoku/commit/a69c7e801c85d2b6f05d551b19b6c6d70638e480))
+
 ## [1.5.0](https://github.com/Jx-study/metis-gomoku/compare/v1.4.0...v1.5.0) (2026-12-25)
 
 
