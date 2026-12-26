@@ -39,8 +39,9 @@ WORKDIR = os.path.join(ROOT, "_count_budget_tmp")
 # 盤面陣列與維度
 ARRAYS = {"board": 2}
 # FastBoard 的陣列欄位與維度，新增欄位時要加進來（test_bench_probes.py 會檢查）
-FIELDS = {"line": 2, "mask": 2, "acc": 2, "code": 3, "cls": 2, "cell": 1, "occ": 1, "set": 2,
-          "counts.evalSum": 1, "counts.lineCount": 2, "counts.setCount": 2, "counts.stones": 1}
+FIELDS = {"line": 2, "mask": 2, "acc": 2, "code": 3, "key": 2, "cls": 2, "cell": 1, "occ": 1, "set": 2,
+          "counts.evalSum": 1, "counts.cellSum": 1,
+          "counts.lineCount": 2, "counts.setCount": 2, "counts.stones": 1}
 # FastBoard 一律以指標參數 b 或全域 fastBoard 存取，其他名稱無法計數
 OWNER = r"(?:\bb->|\bfastBoard\.)"
 OTHER_OWNER = re.compile(r"\bFastBoard\s*\*\s*(?!b\b)\w+")

@@ -21,6 +21,7 @@ pytestmark = pytest.mark.skipif(
     not os.path.exists(LIB_PATH), reason=f"ai.{_EXT} 未編譯；先執行 python utils/build.py")
 
 BLACK, WHITE = 1, 2
+WEIGHTS_PATH = os.path.join(SRC_DIR, "lib", "eval_weights.h")
 FIVE, LIVE_FOUR, DOUBLE_FOUR, FOUR, DOUBLE_THREE = 1, 2, 4, 8, 16
 
 
@@ -87,6 +88,47 @@ def _slow_flags(engine, board, player):
                 flags |= DOUBLE_THREE
     engine.valid.value = True
     return flags
+
+
+def _read_weights():
+    """從 eval_weights.h 讀出 (棋型計數, 威脅表, {排序後的四個棋型碼: 權重})。"""
+    with open(WEIGHTS_PATH, encoding="utf-8") as f:
+        text = re.sub(r"//[^\n]*", "", f.read())
+
+    def numbers(name):
+        body = text[text.index(name):]
+        return [int(v) for v in re.findall(r"-?\d+", body[body.index("= {"):body.index("};")])]
+
+    count, threat, flat = numbers("countWeight"), numbers("threatWeight"), numbers("cellPattern")
+    assert (len(count), len(threat), len(flat) % 8) == (64, 2048, 0)
+    cells = {tuple(sorted(flat[i:i + 4])): flat[i + 4:i + 8] for i in range(0, len(flat), 8)}
+    assert len(cells) == len(flat) // 8, "同一個組合出現兩次"
+    return count, threat, cells
+
+
+def _slow_score(engine, board, weights):
+    """依權重的定義逐格重算，回傳行棋方視角的分數。"""
+    count, threat, cells = weights
+    n, stones = engine.n, [v for row in board for v in row if v]
+    side = 0 if 2 * stones.count(BLACK) == len(stones) else 1
+    black, white = engine.flags(board)
+    score = threat[side * 1024 + black * 32 + white]
+    engine.valid.value = False   # 讓 checkLine 直接讀盤面，與增量盤面獨立
+    for y in range(n):
+        for x in range(n):
+            for p in (BLACK, WHITE):
+                if board[y][x] == 3 - p:
+                    continue
+                line = (ctypes.c_int * 16)()
+                engine.lib.checkLine(board, x, y, p, line)
+                if board[y][x] == p:
+                    score += sum(line[k] * count[side * 32 + (p - 1) * 16 + k] for k in range(16))
+                else:
+                    codes = [k for k in range(16) for _ in range(line[k])]
+                    key = tuple([0] * (4 - len(codes)) + codes)
+                    score += cells.get(key, [0] * 4)[(p - 1) * 2 + side]
+    engine.valid.value = True
+    return score, side
 
 
 def _random_positions(n, count):
@@ -168,6 +210,14 @@ def test_flags_match_cell_by_cell_calculation(engine):
     assert seen == [31, 31], "隨機盤面沒有涵蓋全部類別"
 
 
+def test_score_matches_cell_by_cell_calculation(engine):
+    weights = _read_weights()
+    for stones in _random_positions(engine.n, 100):
+        board = engine.load(stones)
+        score, side = _slow_score(engine, board, weights)
+        assert engine.evaluate(board, side + 1) == score, stones
+
+
 def test_scores_are_opposite_for_the_two_players(engine):
     for stones in _random_positions(engine.n, 100):
         board = engine.load(stones)
@@ -187,9 +237,7 @@ def test_score_cannot_reach_decided_range(engine):
     """搜索把絕對值不低於 DECIDED_SCORE 的分數當成勝負已定。"""
     with open(os.path.join(SRC_DIR, "lib", "search.c"), encoding="utf-8") as f:
         decided = int(re.search(r"#define DECIDED_SCORE (\d+)", f.read())[1])
-    with open(os.path.join(SRC_DIR, "lib", "eval_weights.h"), encoding="utf-8") as f:
-        count_part, threat_part = f.read().split("threatWeight", 1)
-    biggest = [max(abs(int(v)) for v in re.findall(r"-?\d+", part[part.index("{"):]))
-               for part in (count_part, threat_part)]
-    # 每顆子在四個方向各計一次棋型
-    assert engine.n ** 2 * 4 * biggest[0] + biggest[1] < decided
+    count, threat, cells = _read_weights()
+    count, threat, cells = (max(map(abs, part)) for part in (count, threat, sum(cells.values(), [])))
+    # 每格不是有子就是空格：有子時四個方向各計一次棋型，空格時雙方各計一個組合
+    assert engine.n ** 2 * max(4 * count, 2 * cells) + threat < decided

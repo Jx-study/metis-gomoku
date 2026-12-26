@@ -426,13 +426,14 @@
 
 <section id="eval">
   <h2>局面評估</h2>
-  <p>剩餘深度用完時，搜索用 <code>fbEvaluate</code> 估計局面好壞。分數由兩部分相加：</p>
+  <p>剩餘深度用完時，搜索用 <code>fbEvaluate</code> 估計局面好壞。分數由三部分相加：</p>
   <ul>
     <li><strong>棋型計數</strong>：雙方每種棋型的數量乘上權重。</li>
     <li><strong>威脅表</strong>：<code>fbThreatFlags</code> 檢查每個空格，看雙方下在那裡能形成哪一類威脅，再用雙方的結果查表得到分數。</li>
+    <li><strong>空格組合</strong>：每個空格分別看黑棋與白棋下在那裡時，四個方向各形成什麼棋型，再用這四個棋型查表得到分數。四個方向的順序不影響分數。</li>
   </ul>
   <p>威脅分成五類，每個空格只取最高的一類：成五、活四、四與三合計至少兩個（含四四、四三）、單獨一個四、雙三。</p>
-  <p>兩部分的權重都依輪到誰下分成兩組。同樣的棋型，輪到自己下與輪到對手下的價值不同。</p>
+  <p>三部分的權重都依輪到誰下分成兩組。同樣的棋型，輪到自己下與輪到對手下的價值不同。</p>
   <div class="scroll"><table>
     <thead><tr><th>函式</th><th>評分對象</th><th>使用時機</th></tr></thead>
     <tbody>
@@ -441,11 +442,11 @@
       <tr><td><code>checkWin</code></td><td>整個盤面是否已有人獲勝</td><td>每次實際落子後</td></tr>
     </tbody>
   </table></div>
-  <p><code>fbEvaluate</code> 的權重放在 <code>eval_weights.h</code>，以自對弈的勝負訓練，由 <code>make_weights.py</code> 產生，不要手改。<code>fbScore</code> 的權重是另外一組，寫在 <code>fastboard.c</code> 的 <code>initAccWeight</code>。</p>
+  <p><code>fbEvaluate</code> 的權重放在 <code>eval_weights.h</code>，由 <code>make_weights.py</code> 產生，不要手改。權重以 KataGomo 對局面的勝率標註訓練。<code>train.py</code> 只訓練前兩部分，用它的結果產生權重檔時，空格組合一律為 0 分。<code>fbScore</code> 的權重是另外一組，寫在 <code>fastboard.c</code> 的 <code>initAccWeight</code>。</p>
   <p><code>eval.c</code> 的 <code>quickEvaluate</code> 是 <code>fbScore</code> 的對照版本，直接查四個方向的棋型計算同一個分數，供測試比對，搜索不使用。<code>evaluate</code> 與 <code>fbEvaluate</code> 計算同一個分數，差別是由雙方子數推導輪到誰下，供測試與訓練工具使用。</p>
   <p><code>fbEvaluate</code> 與 <code>fbScore</code> 的用途不同，權重不能共用。<code>fbEvaluate</code> 判斷局面對誰有利，自己的威脅加分、對手的威脅扣分；<code>fbScore</code> 判斷一個點值不值得下，進攻或防守有價值都要排在前面，所以相加。</p>
   <dl class="facts">
-    <div class="must"><dt>必須成立</dt><dd><ul><li><code>fbEvaluate</code> 與 <code>evaluate</code> 只能在增量盤面有效時呼叫。</li><li>使用 <code>evaluate</code> 時，黑白子數必須相等，或黑棋多一顆。</li><li><code>fbThreatFlags</code> 不排除黑棋的禁手點，<code>checkNow</code> 對每顆棋子各統計一次棋型。權重依這些定義訓練，改變定義時必須重新訓練。</li><li><code>initAccWeight</code> 與 <code>quickEvaluate</code> 的權重必須相同，改一處要同時改另一處。</li><li>分數的絕對值必須低於 <code>DECIDED_SCORE</code>，否則搜索會當成已分勝負。</li></ul></dd></div>
+    <div class="must"><dt>必須成立</dt><dd><ul><li><code>fbEvaluate</code> 與 <code>evaluate</code> 只能在增量盤面有效時呼叫。</li><li>使用 <code>evaluate</code> 時，黑白子數必須相等，或黑棋多一顆。</li><li><code>fbThreatFlags</code> 與空格組合都不排除黑棋的禁手點，<code>checkNow</code> 對每顆棋子各統計一次棋型。權重依這些定義訓練，改變定義時必須重新訓練。</li><li><code>initAccWeight</code> 與 <code>quickEvaluate</code> 的權重必須相同，改一處要同時改另一處。</li><li>分數的絕對值必須低於 <code>DECIDED_SCORE</code>，否則搜索會當成已分勝負。</li></ul></dd></div>
     <div><dt>檔案</dt><dd><a data-src="src/lib/fastboard.c"></a>：<code>fbEvaluate</code>、<code>fbScore</code>；<a data-src="src/lib/eval.c"></a>：<code>checkWin</code> 與對照版本；權重在 <code>eval_weights.h</code>，訓練工具在 <code>src/_bench/texel/</code></dd></div>
     <div><dt>測試</dt><dd><code>test_evaluate.py</code>、<code>test_quick_evaluate.py</code>；改動權重後用 <a href="#verify">_bench</a> 的 <code>strength</code> 比較棋力</dd></div>
   </dl>
@@ -493,9 +494,10 @@
     <thead><tr><th>欄位</th><th>內容</th><th>用途</th></tr></thead>
     <tbody>
       <tr><td><code>line</code>、<code>code</code></td><td>每格四個方向的棋型，黑白各一份</td><td>查棋型、找出改變的格子</td></tr>
+      <tr><td><code>key</code></td><td>每格四個方向的棋型合成一個整數，黑白各一份</td><td>查空格組合的分數</td></tr>
       <tr><td><code>acc</code></td><td>每格四個方向的分數與三、四的數量總和</td><td>候選評分、威脅分類</td></tr>
       <tr><td><code>set</code></td><td>每一類威脅有哪些空格</td><td>評估的威脅旗標、必勝與防守判斷、算殺</td></tr>
-      <tr><td><code>counts</code></td><td>雙方已落子的棋型計數與加權和</td><td>局面評估、勝負判定</td></tr>
+      <tr><td><code>counts</code></td><td>雙方已落子的棋型計數與加權和、空格組合的分數總和</td><td>局面評估、勝負判定</td></tr>
       <tr><td><code>occ</code></td><td>每列哪些位置有子</td><td>篩選 5×5 內有子的空格</td></tr>
     </tbody>
   </table></div>

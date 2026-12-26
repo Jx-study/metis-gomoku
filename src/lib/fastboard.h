@@ -30,6 +30,7 @@ typedef struct { uint64_t w[4]; } FbSet;   // 格號的集合
 // 落子前整份複製，撤銷時直接寫回
 typedef struct {
     int evalSum[2];                      // [行棋方]：棋型計數的加權和
+    int cellSum[2];                      // [行棋方]：空格組合分數的總和
     // 碼 0 可能超過 255 而繞回，沒有程式讀取它
     // 其他碼假設不到 256，實際對局不會達到
     uint8_t lineCount[2][16];            // [方][棋型碼]：已落子的棋型計數
@@ -40,6 +41,7 @@ typedef struct {
 // 一格在一個方向的棋型改變前的內容
 typedef struct {
     uint64_t acc;
+    uint16_t key;
     uint8_t cell, dir, side, code, cls;
 } FbChange;
 
@@ -57,6 +59,7 @@ typedef struct {
     uint16_t mask[FB_LINES][2];          // [線][方]：棋子位元
     uint64_t acc[FB_CELLS][2];           // [格][方]：四個方向的累加值，欄位見 fastboard.c
     uint8_t code[FB_CELLS][4][2];        // [格][方向][方]：棋型碼，對手棋子處無意義
+    uint16_t key[FB_CELLS][2];           // [格][方]：四個方向的棋型碼，每方向 4 位元
     uint8_t cls[FB_CELLS][2];            // [格][方]：威脅類別，有子時為 FB_NONE
     uint8_t cell[FB_CELLS];              // 0 空、1 黑、2 白
     uint16_t occ[BOARD_MAX + 4];         // 各列有子的位元，前後各留兩列空白

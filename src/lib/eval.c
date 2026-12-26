@@ -1,7 +1,6 @@
 #include "boardstate.h"
 #include "pattern.h"
 #include "eval.h"
-#include "eval_weights.h"
 #include "lines.h"
 
 // 快速評估函數：單一空格的攻防分數
@@ -75,15 +74,14 @@ int threatFlags(int board[BOARD_MAX][BOARD_MAX], int p) {
     return fbThreatFlags(&fastBoard, p);
 }
 
-// 靜態評估：雙方棋型計數加威脅表，回傳 player 視角的分數
+// 靜態評估，回傳 player 視角的分數，內容見 fbEvaluate
 // 只能在 fastBoard 有效時呼叫
 // 行棋方由子數推導，黑白子數須相等或黑多一顆
 int evaluate(int board[BOARD_MAX][BOARD_MAX], int minX, int maxX, int minY, int maxY,int player) {
     (void)board; (void)minX; (void)maxX; (void)minY; (void)maxY;
     const FbCounts *n = &fastBoard.counts;
     int side = (n->stones[0] == n->stones[1]) ? 0 : 1;
-    int score = threatWeight[side][fbThreatFlags(&fastBoard, 0)][fbThreatFlags(&fastBoard, 1)];
-    score += n->evalSum[side];
+    int score = fbEvaluate(&fastBoard, side + 1);
     return side == player - 1 ? score : -score;
 }
 

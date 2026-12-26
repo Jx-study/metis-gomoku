@@ -6,6 +6,7 @@ bool idxValid = false;
 
 #ifdef BOARD_STATE_CHECK
 #include <assert.h>
+#include <string.h>
 
 #include "eval.h"
 #include "eval_weights.h"
@@ -38,6 +39,24 @@ static bool isOverlineFour(int board[BOARD_MAX][BOARD_MAX], int x, int y, int dx
     return false;
 }
 
+// 空格組合的權重位置，沒有列出時回傳 -1
+static int findCellPattern(const int code[4]) {
+    uint8_t want[4];
+    for (int d = 0; d < 4; d++) {
+        int i = d;
+        for (; i > 0 && want[i - 1] > code[d]; i--) want[i] = want[i - 1];
+        want[i] = (uint8_t)code[d];
+    }
+    int lo = 0, hi = (int)(sizeof(cellPattern) / sizeof(cellPattern[0])) - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2, order = memcmp(want, cellPattern[mid].code, 4);
+        if (order == 0) return mid;
+        if (order < 0) hi = mid - 1;
+        else lo = mid + 1;
+    }
+    return -1;
+}
+
 // debug build 專用：fastBoard 必須等於直接讀盤面重算的結果
 // 暫時關閉 idxValid，讓對照的函數直接讀盤面
 static void checkBoardState(int board[BOARD_MAX][BOARD_MAX]) {
@@ -49,7 +68,7 @@ static void checkBoardState(int board[BOARD_MAX][BOARD_MAX]) {
     ensurePatternTable();
 
     const FbSet overline = fbOverlineFours(&fastBoard);
-    int evalSum[2] = {0}, stones[2] = {0};
+    int evalSum[2] = {0}, cellSum[2] = {0}, stones[2] = {0};
     int lineCount[2][16] = {{0}}, setCount[2][FB_CLASSES] = {{0}};
     for (int c = 0; c < FB_CELLS; c++) {
         int x = c % BOARD_MAX, y = c / BOARD_MAX, stone = board[y][x];
@@ -63,14 +82,18 @@ static void checkBoardState(int board[BOARD_MAX][BOARD_MAX]) {
         for (int p = 0; p < 2; p++) {
             int cls = FB_NONE;
             if (stone != 2 - p) {   // 對手棋子處的棋型無意義
-                int line[16] = {0};
+                int line[16] = {0}, codes[4];
                 for (int d = 0; d < 4; d++) {
                     int code = patternTable[encodeWindow(board, x, y, dx[d], dy[d], p + 1)];
                     assert(fastBoard.code[c][d][p] == code);
+                    assert((fastBoard.key[c][p] >> (4 * d) & 15) == code);
+                    codes[d] = code;
                     line[code]++;
                 }
                 if (stone == 0) {
                     cls = classFromLines(line, p + 1);
+                    int i = findCellPattern(codes);
+                    for (int side = 0; side < 2 && i >= 0; side++) cellSum[side] += cellPattern[i].weight[p][side];
                     assert(fbScore(&fastBoard, c, p + 1) == quickEvaluate(board, x, y, 0, last, 0, last, p + 1));
                     assert(fbJudge(&fastBoard, c, p + 1) == judgeMove(board, x, y, p + 1));
                 } else {
@@ -90,6 +113,7 @@ static void checkBoardState(int board[BOARD_MAX][BOARD_MAX]) {
     for (int p = 0; p < 2; p++) {
         assert(fastBoard.counts.stones[p] == stones[p]);
         assert(fastBoard.counts.evalSum[p] == evalSum[p]);
+        assert(fastBoard.counts.cellSum[p] == cellSum[p]);
         for (int k = 0; k < 16; k++) assert(fastBoard.counts.lineCount[p][k] == (uint8_t)lineCount[p][k]);
         for (int k = 0; k < FB_CLASSES; k++) assert(fastBoard.counts.setCount[p][k] == setCount[p][k]);
         assert(fbWon(&fastBoard, p + 1) == (lineCount[p][5] > 0 || (p == 1 && lineCount[p][15] > 0)));

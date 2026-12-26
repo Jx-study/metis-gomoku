@@ -54,7 +54,7 @@ def test_unlimited_search_stops_at_max_depth(engine, offsets, player, expected):
     assert engine.lib.getSearchDepth() == expected
     assert unchanged
     assert_legal(engine, before, move, player)
-    engine.search(offsets, player, nodes * 4)
+    engine.search(offsets, player, nodes * 12)
     assert engine.lib.getSearchDepth() > expected
 
 
@@ -84,14 +84,17 @@ def test_limited_search_is_capped_and_legal(engine, offsets, player):
     assert last_depth >= 3
 
 
-# 輪到黑棋；某一層的分數比上一層低很多，窄窗要放寬重搜
-FAIL_LOW = [(3, 0, BLACK), (1, -2, WHITE), (1, 1, BLACK), (0, 0, WHITE), (2, -3, BLACK),
-            (-4, -2, WHITE), (0, 4, BLACK), (-1, 0, WHITE), (-1, 1, BLACK), (-2, 2, WHITE)]
+# 某一層的分數比上一層低很多，窄窗要放寬重搜；是否成立取決於評估權重
+FAIL_LOW_BLACK = [(0, 0, BLACK), (0, 1, WHITE), (-1, 2, BLACK), (-1, -1, WHITE),
+                  (-1, 3, BLACK), (0, -1, WHITE), (-2, 2, BLACK), (-3, -1, WHITE)]
+FAIL_LOW_WHITE = [(0, 0, BLACK), (-1, 0, WHITE), (-2, -2, BLACK), (1, 0, WHITE), (0, -1, BLACK),
+                  (-1, -3, WHITE), (-2, 1, BLACK), (0, 1, WHITE), (-2, -1, BLACK), (-2, 0, WHITE),
+                  (-1, -2, BLACK), (0, -3, WHITE), (-3, -2, BLACK)]
 
 
 @pytest.mark.parametrize("offsets", [
     pytest.param(QUIET_BLACK, id="quiet"),
-    pytest.param(FAIL_LOW, id="fail-low"),
+    pytest.param(FAIL_LOW_BLACK, id="fail-low"),
 ])
 def test_aborted_layer_only_moves_on_to_better_moves(engine, offsets):
     """某一層中途停止時，採用上一層的手，或這一層已搜完且分數確定更高的手。
@@ -118,8 +121,8 @@ ASPIRATION_WINDOW, ASPIRATION_MIN_DEPTH = 1500, 4   # 與 search.c 相同
 
 
 @pytest.mark.parametrize("offsets,player", [
-    pytest.param(FAIL_LOW, BLACK, id="black"),
-    pytest.param(QUIET_WHITE, WHITE, id="white"),
+    pytest.param(FAIL_LOW_BLACK, BLACK, id="black"),
+    pytest.param(FAIL_LOW_WHITE, WHITE, id="white"),
 ])
 def test_completed_layer_has_an_exact_score(engine, offsets, player):
     """分數低於窄窗時要放寬重搜，搜完一層後採用的手才有精確分數，不會只有上界。
@@ -143,7 +146,7 @@ def test_completed_layer_has_an_exact_score(engine, offsets, player):
 
 
 @pytest.mark.parametrize("offsets,player", [
-    pytest.param(FAIL_LOW, BLACK, id="black"),
+    pytest.param(FAIL_LOW_BLACK, BLACK, id="black"),
     pytest.param(QUIET_WHITE, WHITE, id="white"),
     pytest.param(LADDER, BLACK, id="danger"),
 ])
@@ -254,7 +257,7 @@ def test_aborted_layer_skips_low_ranked_moves(engine):
     assert move != (3, 3)
 
 
-# 輪到白棋，排序在前的手都已證明必敗，其中撐得最久的不是中止時採用的手
+# 輪到白棋，排序在前的手都已證明必敗，中止時採用的手不是其中撐得最久的
 MOSTLY_LOST = """
     ...............
     ........O......
@@ -275,14 +278,25 @@ MOSTLY_LOST = """
 
 
 def test_aborted_layer_plays_the_longest_surviving_move(engine):
-    """沒有排序靠前的未證明手時，改下撐得最久的必敗手，不留在中止時採用的 (3, 3)。"""
+    """沒有排序靠前的未證明手時，改下撐得最久的必敗手，不留在中止時採用的手。
+
+    每一手撐多久，從置換表中下了之後的局面讀取：黑棋的分數越低，取勝所需的手數越多。
+    """
     if engine.bm != 15:
         pytest.skip("場景以 15 路棋盤撰寫")
     limit = 350000
-    move, nodes, _, _ = engine.search(parse_rows(MOSTLY_LOST), WHITE, limit)
+    offsets = parse_rows(MOSTLY_LOST)
+    move, nodes, _, before = engine.search(offsets, WHITE, limit)
     assert nodes == limit + 1, "沒有中途停止，要重挑場景"
     assert engine.lib.getSearchScore() > -DECIDED_SCORE, "沒有搜完就宣稱必敗"
-    assert move == (12, 10)
+    wins = {}
+    for y, row in enumerate(before):
+        for x, stone in enumerate(row):
+            entry = None if stone else engine.hash_entry(offsets + [(x - 7, y - 7, WHITE)], BLACK)
+            if entry and entry.score >= DECIDED_SCORE and entry.flag != HASH_UPPER:
+                wins[x, y] = entry.score
+    assert len(set(wins.values())) > 1, "必敗手撐的手數都相同，測不出挑選，要重挑場景"
+    assert wins.get(move) == min(wins.values())
 
 
 def test_reset_makes_the_search_repeatable(engine):

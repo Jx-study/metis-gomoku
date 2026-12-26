@@ -31,6 +31,7 @@ static uint64_t segTable[1 << (BOARD_MAX + 1)];   // [1 << 長度 | 己方棋子
 static struct { int start, len, step; } lineInfo[FB_LINES];
 static uint8_t cellLine[FB_CELLS][4];             // [格][方向] -> 線編號
 static uint8_t cellPos[FB_CELLS][4];              // [格][方向] -> 線上位置
+static int16_t cellWeight[2][1 << 16][2];         // [方][四個方向的棋型碼][行棋方] -> 空格分數
 
 // 窗口內四的個數，數到 2 為止
 // 以四子集合去重，規則同 lines.c 的 countFours
@@ -149,6 +150,25 @@ static void initLines(void) {
     }
 }
 
+// 權重只列遞增排列的棋型碼，展開成四個方向的所有順序
+static void initCellWeight(void) {
+    for (size_t i = 0; i < sizeof(cellPattern) / sizeof(cellPattern[0]); i++) {
+        const uint8_t *code = cellPattern[i].code;
+        for (int order = 0; order < 256; order++) {
+            int used = 0, key = 0;
+            for (int d = 0; d < 4; d++) {
+                int j = order >> (2 * d) & 3;
+                used |= 1 << j;
+                key |= code[j] << (4 * d);
+            }
+            if (used != 15) continue;   // 不是排列
+            for (int p = 0; p < 2; p++) {
+                for (int side = 0; side < 2; side++) cellWeight[p][key][side] = cellPattern[i].weight[p][side];
+            }
+        }
+    }
+}
+
 static void ensureTables(void) {
     static bool ready = false;
     if (ready) return;
@@ -156,6 +176,7 @@ static void ensureTables(void) {
     initSegTable();
     initAccWeight();
     initLines();
+    initCellWeight();
     ready = true;
 }
 
@@ -188,6 +209,12 @@ static inline void countLine(FastBoard *b, int p, int code, int delta) {
     b->counts.lineCount[p][code] += delta;
     b->counts.evalSum[0] += delta * countWeight[0][p][code];
     b->counts.evalSum[1] += delta * countWeight[1][p][code];
+}
+
+// 加上或扣掉一個空格的組合分數
+static inline void countCell(FastBoard *b, int p, int key, int delta) {
+    b->counts.cellSum[0] += delta * cellWeight[p][key][0];
+    b->counts.cellSum[1] += delta * cellWeight[p][key][1];
 }
 
 // 每 4 位元一格的差異壓成每格 1 位元
@@ -246,15 +273,20 @@ static inline void updateLines(FastBoard *b, int c, int p, bool blocked, FbUndo 
         int old = (int)(before[d] >> (4 * i) & 15);
         int now = (int)(after[d] >> (4 * i) & 15);
         uint64_t a = b->acc[k][p];
+        int oldKey = b->key[k][p];
+        int key = oldKey ^ (codeOf[old] ^ codeOf[now]) << (4 * d);
         if (u) {
-            u->change[n++] = (FbChange){a, (uint8_t)k, (uint8_t)d, (uint8_t)p,
+            u->change[n++] = (FbChange){a, (uint16_t)oldKey, (uint8_t)k, (uint8_t)d, (uint8_t)p,
                                         b->code[k][d][p], b->cls[k][p]};
         }
         b->code[k][d][p] = codeOf[now];
+        b->key[k][p] = (uint16_t)key;
         a += accWeight[p][now] - accWeight[p][old];
         b->acc[k][p] = a;
         if (b->cell[k] == 0) {
             setClass(b, k, p, classOf(a));
+            countCell(b, p, oldKey, -1);
+            countCell(b, p, key, 1);
         } else {
             // 對手棋子處恆為 0，不會改變，這裡必為己方棋子
             countLine(b, p, codeOf[old], -1);
@@ -273,6 +305,8 @@ void fbPlace(FastBoard *b, int c, int player) {
     u->cls[0] = b->cls[c][0];
     u->cls[1] = b->cls[c][1];
 
+    countCell(b, 0, b->key[c][0], -1);
+    countCell(b, 1, b->key[c][1], -1);
     setClass(b, c, 0, FB_NONE);
     setClass(b, c, 1, FB_NONE);
     b->cell[c] = (uint8_t)player;
@@ -307,6 +341,7 @@ static void undoLast(FastBoard *b) {
         const FbChange *h = &u->change[i];
         int k = h->cell, q = h->side, now = b->cls[k][q];
         b->code[k][h->dir][q] = h->code;
+        b->key[k][q] = h->key;
         b->acc[k][q] = h->acc;
         if (now != h->cls) moveClass(b, k, q, now, h->cls);
     }
@@ -336,12 +371,16 @@ void fbRemove(FastBoard *b, int c) {
     // 格 c 重新成為空格，雙方的棋型從線上讀回
     for (int q = 0; q < 2; q++) {
         uint64_t a = 0;
+        int key = 0;
         for (int d = 0; d < 4; d++) {
             int k = (int)(b->line[cellLine[c][d]][q] >> (4 * cellPos[c][d]) & 15);
             b->code[c][d][q] = codeOf[k];
+            key |= codeOf[k] << (4 * d);
             a += accWeight[q][k];
         }
         b->acc[c][q] = a;
+        b->key[c][q] = (uint16_t)key;
+        countCell(b, q, key, 1);
         setClass(b, c, q, classOf(a));
     }
 }
@@ -464,7 +503,7 @@ int fbThreatFlags(const FastBoard *b, int p) {
 
 int fbEvaluate(const FastBoard *b, int player) {
     int score = threatWeight[player - 1][fbThreatFlags(b, 0)][fbThreatFlags(b, 1)];
-    return score + b->counts.evalSum[player - 1];
+    return score + b->counts.evalSum[player - 1] + b->counts.cellSum[player - 1];
 }
 
 bool fbWon(const FastBoard *b, int player) {
