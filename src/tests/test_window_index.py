@@ -2,7 +2,8 @@
 
 `boardstate.c` 在 `rebuildBoardState`、`placeStone`、`removeStone` 之後，以
 `#ifdef BOARD_STATE_CHECK` 包住一段全盤 `assert`：每格的棋型碼、威脅類別、分數、
-禁手判定，以及全盤計數、勝負、候選清單，都必須等於直接讀盤面重算的結果。預設編譯不帶這個巨集
+禁手判定，以及全盤計數、勝負、候選清單，都必須等於直接讀盤面重算的結果；
+算殺的 `playStoneVcf`、`takeBackVcf` 只更新部分欄位，比對的也是這些欄位。預設編譯不帶這個巨集
 （保持搜索速度），所以本檔另外編譯一顆帶 `-DBOARD_STATE_CHECK` 的 debug DLL。
 
 `assert()` 失敗會呼叫 `abort()` 直接砍掉呼叫它的行程——若直接在 pytest 的

@@ -6,12 +6,12 @@ checkLine 單次只有幾十奈秒，這個尺度的計時不準，profiler 的�
 計數的對象：
     盤面 board，以及增量盤面 FastBoard 的陣列欄位（FIELDS）。函數內每個存取處都插
     計數器，讀寫分開；每個函數的入口也插一個，得到呼叫數。新增或改寫掃描不必更新這支腳本。
-    落子的還原紀錄（FbUndo）與整份複製的計數不計。
+    落子的還原紀錄（FbUndo、FbVcfUndo 與 change 陣列）與整份複製的計數不計。
 
 次數依原始碼的寫法計算，編譯器會合併的重複讀取照樣算兩次。
 透過指標別名或 memset 這類整塊操作的存取無法計數，遇到就中止。
 
-另外報告每次落子平均改變幾格的棋型，這是增量維護的主要成本。
+另外報告主搜索每次落子平均改變幾格的棋型，這是增量維護的主要成本。
 
 做法與 count_cells.py 相同：讀 ai_unity.c 展開後的各模組，只插計數器，
 原始碼本身不修改，每次執行重新生成。
@@ -39,9 +39,10 @@ WORKDIR = os.path.join(ROOT, "_count_budget_tmp")
 # 盤面陣列與維度
 ARRAYS = {"board": 2}
 # FastBoard 的陣列欄位與維度，新增欄位時要加進來（test_bench_probes.py 會檢查）
-FIELDS = {"line": 2, "mask": 2, "acc": 2, "code": 3, "key": 2, "cls": 2, "cell": 1, "occ": 1, "set": 2,
+FIELDS = {"line": 2, "mask": 2, "acc": 2, "key": 2, "cls": 2, "cell": 1, "occ": 1, "set": 2,
           "counts.evalSum": 1, "counts.cellSum": 1,
-          "counts.lineCount": 2, "counts.setCount": 2, "counts.stones": 1}
+          "counts.lineCount": 2, "counts.setCount": 2, "counts.stones": 1,
+          "whiteFourLines": 1}
 # FastBoard 一律以指標參數 b 或全域 fastBoard 存取，其他名稱無法計數
 OWNER = r"(?:\bb->|\bfastBoard\.)"
 OTHER_OWNER = re.compile(r"\bFastBoard\s*\*\s*(?!b\b)\w+")
@@ -221,7 +222,9 @@ def percent(part, whole):
 def report(per_board, funcs, sites):
     """per_board：[(盤面名, 呼叫數 list, 存取數 list)]"""
     # 歷史版本沒有增量盤面，落子數改看 placeStone/removeStone
-    moves = ("fbPlace", "fbRemove") if "fbPlace" in funcs else ("placeStone", "removeStone")
+    # 算殺用另一組函數落子
+    moves = (("fbPlace", "fbRemove", "fbPlaceVcf", "fbRemoveVcf") if "fbPlace" in funcs
+             else ("placeStone", "removeStone"))
 
     def calls_of(calls, *names):
         return sum(v for f, v in zip(funcs, calls) if f in names)
@@ -258,11 +261,11 @@ def report(per_board, funcs, sites):
     print("%-20s %-17s %-4s %12s %14d %8s %6.1f%%" % ("其他", "", "", "", rest, "", percent(rest, total)))
     print("%-20s %-17s %-4s %12s %14d" % ("合計", "", "", "", total))
 
-    # updateLines 每改一格寫一次 code；fbRemove 走紀錄還原時不經過它
+    # updateLines 每改一格寫一次 key；fbRemove 走紀錄還原時不經過它
     placed = calls_of(all_calls, "fbPlace")
     if placed:
-        changed = rows.get(("updateLines", "code", True), 0)
-        print("\n每次落子平均改變 %.1f 格的棋型（雙方合計，同一格的不同方向分開計）" % (changed / placed))
+        changed = rows.get(("updateLines", "key", True), 0)
+        print("\n主搜索每次落子平均改變 %.1f 格的棋型（雙方合計，同一格的不同方向分開計）" % (changed / placed))
 
 
 def main():

@@ -53,7 +53,7 @@ python Gomoku.py
 
 ```bash
 cd src/
-gcc -O2 -I lib -shared -fPIC -o ai.dll lib/zobrist.c lib/pattern.c lib/fastboard.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
+gcc -O3 -I lib -shared -fPIC -o ai.dll lib/zobrist.c lib/pattern.c lib/fastboard.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
 ```
 
 Do not use a `lib/*.c` glob: `lib/ai_unity.c` would cause duplicate definitions.

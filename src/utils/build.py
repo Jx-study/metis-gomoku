@@ -4,7 +4,7 @@
 放在 src/ 根目錄，與 Gomoku.py 載入的路徑一致。
 
 用法（在 src/ 下執行）：
-    python utils/build.py            # 正式編譯，-O2
+    python utils/build.py            # 正式編譯，-O3
     python utils/build.py --debug    # 除錯編譯，-O0 -g
 """
 import argparse
@@ -21,7 +21,7 @@ MODULES = [
 EXT_BY_SYSTEM = {"Windows": "dll", "Linux": "so", "Darwin": "dylib"}
 
 # gcc 未指定 -O 時等同 -O0：變數全程存回記憶體、不內聯
-RELEASE_FLAGS = ["-O2"]
+RELEASE_FLAGS = ["-O3"]
 # 關優化並帶符號，讓除錯器的行號與變數值對得回原始碼
 DEBUG_FLAGS = ["-O0", "-g"]
 
@@ -53,7 +53,7 @@ def main():
     print(" ".join(cmd))
     subprocess.run(cmd, cwd=src_dir, check=True)
     # 兩種模式寫同一個檔名，標出來避免把除錯版誤當正式版量測
-    mode = "debug (-O0 -g)" if args.debug else "release (-O2)"
+    mode = "debug (-O0 -g)" if args.debug else "release (-O3)"
     print(f"build: {mode} -> {output.name}")
 
 

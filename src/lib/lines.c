@@ -12,7 +12,7 @@ void checkLine(int board[BOARD_MAX][BOARD_MAX], int x, int y, int player, int my
     int dy[] = {0, 1, 1, 1};
 
     for (int i = 0; i < 4; i++) {
-        int code = idxValid ? fastBoard.code[y * BOARD_MAX + x][i][player - 1]
+        int code = idxValid ? fbGetCode(&fastBoard, y * BOARD_MAX + x, i, player - 1)
                             : patternTable[encodeWindow(board, x, y, dx[i], dy[i], player)];
         if (code) my_line[code]++;
     }

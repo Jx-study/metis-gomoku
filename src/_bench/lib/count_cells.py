@@ -43,8 +43,8 @@ PROBES = [
     # 但用同一個計數器才能跟前兩版擺在同一張表比。放 encodeWindow 前面：
     # 有增量盤面的原始碼同時含兩個探針位置，fastBoard 那支要先比對到。
     ("索引",
-     "int code = idxValid ? fastBoard.code[y * BOARD_MAX + x][i][player - 1]",
-     "cells_read++; int code = idxValid ? fastBoard.code[y * BOARD_MAX + x][i][player - 1]"),
+     "int code = idxValid ? fbGetCode(&fastBoard, y * BOARD_MAX + x, i, player - 1)",
+     "cells_read++; int code = idxValid ? fbGetCode(&fastBoard, y * BOARD_MAX + x, i, player - 1)"),
     # 查表版 encodeWindow：中心以外每一格都要讀（出界也要判斷）
     ("查表",
      "        if (off == 0) continue;   // 中心不入索引",

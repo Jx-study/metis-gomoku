@@ -67,6 +67,11 @@ void updateZobristKey(int x, int y, int player) {
     currentZobristKey ^= zobristTable[y][x][player-1];  // 异或操作来更新哈希值
 }
 
+void updateZobristKeyCell(int c, int player) {
+    // 視為一維陣列，省去換算座標的除法
+    currentZobristKey ^= (&zobristTable[0][0][0])[c * 2 + player - 1];
+}
+
 // 存取哈希值進哈希表
 void storeHashEntry(unsigned long long key, int depth, int score, int flag, int move) {
     // Always-replace: 直接覆蓋，不管舊 entry 是什麼

@@ -38,34 +38,47 @@ typedef struct {
     uint8_t stones[2];
 } FbCounts;
 
-// 一格在一個方向的棋型改變前的內容
-typedef struct {
-    uint64_t acc;
-    uint16_t key;
-    uint8_t cell, dir, side, code, cls;
-} FbChange;
+#define FB_MAX_CHANGES 80   // 一次落子最多改變的棋型：10 個鄰格 x 4 方向 x 2 方
 
-// 一次落子的還原紀錄
+// 一次落子的還原紀錄，各格改變前的內容另存在 FastBoard 的 change 陣列
 typedef struct {
     uint64_t line[4][2];
+    uint64_t whiteFourLines[2];
     FbCounts counts;
-    int cell, n;
+    int cell, changeStart, n;
     uint8_t cls[2];
-    FbChange change[80];                 // 10 個鄰格 x 4 方向 x 2 方
 } FbUndo;
+
+// 算殺落子的還原紀錄，由呼叫端持有
+typedef struct {
+    uint64_t line[4][2];
+    uint64_t whiteFourLines[2];
+    uint64_t acc[FB_MAX_CHANGES];
+    uint8_t cell[FB_MAX_CHANGES];
+    uint8_t sideCls[FB_MAX_CHANGES];     // 方 << 3 | 威脅類別
+    uint8_t setCount[2][FB_CLASSES];
+    uint8_t stones[2];
+    uint8_t cls[2];
+    int n;
+} FbVcfUndo;
 
 typedef struct {
     uint64_t line[FB_LINES][2];          // [線][方]：各格的棋型，對手棋子處為 0
     uint16_t mask[FB_LINES][2];          // [線][方]：棋子位元
     uint64_t acc[FB_CELLS][2];           // [格][方]：四個方向的累加值，欄位見 fastboard.c
-    uint8_t code[FB_CELLS][4][2];        // [格][方向][方]：棋型碼，對手棋子處無意義
-    uint16_t key[FB_CELLS][2];           // [格][方]：四個方向的棋型碼，每方向 4 位元
+    uint16_t key[FB_CELLS][2];           // [格][方]：四個方向的棋型碼，每方向 4 位元，對手棋子處無意義
     uint8_t cls[FB_CELLS][2];            // [格][方]：威脅類別，有子時為 FB_NONE
     uint8_t cell[FB_CELLS];              // 0 空、1 黑、2 白
     uint16_t occ[BOARD_MAX + 4];         // 各列有子的位元，前後各留兩列空白
     FbSet set[2][FB_CLASSES];            // [方][類別]：空格集合，FB_NONE 不維護
     FbCounts counts;
+    uint64_t whiteFourLines[2];          // 線的集合：長度六以上且至少有四顆白子
     int depth;                           // undo 的筆數
+    int changeTop;                       // change 陣列已使用的筆數
+    uint64_t changeAcc[FB_CELLS * FB_MAX_CHANGES];
+    uint16_t changeKey[FB_CELLS * FB_MAX_CHANGES];
+    uint8_t changeCell[FB_CELLS * FB_MAX_CHANGES];
+    uint8_t changeSideCls[FB_CELLS * FB_MAX_CHANGES];   // 方 << 3 | 威脅類別
     FbUndo undo[FB_CELLS];
 } FastBoard;
 
@@ -75,6 +88,17 @@ void fbInit(FastBoard *b, int board[BOARD_MAX][BOARD_MAX]);
 // 落子與撤銷；撤銷最後一手時走紀錄還原，其他順序重查四條線
 void fbPlace(FastBoard *b, int c, int player);
 void fbRemove(FastBoard *b, int c);
+
+// 算殺用的落子與撤銷，必須後進先出
+// 只更新 line、mask、acc、cls、cell、set、setCount、stones 與 whiteFourLines
+// 其餘欄位維持算殺前的內容，撤銷前不可評估或列候選
+void fbPlaceVcf(FastBoard *b, int c, int player, FbVcfUndo *u);
+void fbRemoveVcf(FastBoard *b, int c, int player, const FbVcfUndo *u);
+
+// 格 c 在方向 d 的棋型碼，算殺期間不可使用
+static inline int fbGetCode(const FastBoard *b, int c, int d, int p) {
+    return b->key[c][p] >> (4 * d) & 15;
+}
 
 // 方 p 在所有空格上的威脅旗標
 int fbThreatFlags(const FastBoard *b, int p);
@@ -108,6 +132,11 @@ int fbListFourLines(const FastBoard *b, int c, int player, uint8_t cells[FB_FOUR
 // 棋型碼只認恰好五，威脅類別看不到這種四
 FbSet fbOverlineFours(const FastBoard *b);
 
+// 為 false 時沒有長連型的四，不必掃描
+static inline bool fbMayHaveOverlineFour(const FastBoard *b) {
+    return (b->whiteFourLines[0] | b->whiteFourLines[1]) != 0;
+}
+
 static inline bool fbInSet(const FbSet *s, int c) { return s->w[c >> 6] >> (c & 63) & 1; }
 
 // 該方沒有成五點時才能呼叫
@@ -122,6 +151,9 @@ int fbEvaluate(const FastBoard *b, int player);
 
 // 列出 5x5 內有子且合法的空格，回傳格數
 int fbListLegal(FastBoard *b, int player, uint8_t cells[FB_CELLS]);
+
+// 同上，範圍縮小為 3x3 內，或八個方向上距離 2 的格有子
+int fbListLegalStar(FastBoard *b, int player, uint8_t cells[FB_CELLS]);
 
 // fbListLegal 之中分數不為 0 的格，回傳候選數
 int fbGenMoves(FastBoard *b, int player, Move *moves);

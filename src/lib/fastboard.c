@@ -31,6 +31,8 @@ static uint64_t segTable[1 << (BOARD_MAX + 1)];   // [1 << 長度 | 己方棋子
 static struct { int start, len, step; } lineInfo[FB_LINES];
 static uint8_t cellLine[FB_CELLS][4];             // [格][方向] -> 線編號
 static uint8_t cellPos[FB_CELLS][4];              // [格][方向] -> 線上位置
+static uint8_t cellRow[FB_CELLS];                 // 格 -> occ 的列
+static uint16_t cellOccBit[FB_CELLS];             // 格 -> occ 的位元
 static int16_t cellWeight[2][1 << 16][2];         // [方][四個方向的棋型碼][行棋方] -> 空格分數
 
 // 窗口內四的個數，數到 2 為止
@@ -148,6 +150,10 @@ static void initLines(void) {
             lines++;
         }
     }
+    for (int c = 0; c < FB_CELLS; c++) {
+        cellRow[c] = (uint8_t)(c / BOARD_MAX + 2);
+        cellOccBit[c] = (uint16_t)(1u << (c % BOARD_MAX));
+    }
 }
 
 // 權重只列遞增排列的棋型碼，展開成四個方向的所有順序
@@ -205,6 +211,18 @@ static inline void setClass(FastBoard *b, int c, int p, int cls) {
     b->counts.setCount[p][cls]++;
 }
 
+// 不到四子的線不可能有長連型的四
+static inline bool hasFourStones(int stones) {
+    stones &= stones - 1;
+    stones &= stones - 1;
+    return (stones & (stones - 1)) != 0;
+}
+
+// 白子剛落在線 l
+static inline void markWhiteFourLine(FastBoard *b, int l) {
+    if (lineInfo[l].len >= 6 && hasFourStones(b->mask[l][1])) b->whiteFourLines[l >> 6] |= 1ULL << (l & 63);
+}
+
 static inline void countLine(FastBoard *b, int p, int code, int delta) {
     b->counts.lineCount[p][code] += delta;
     b->counts.evalSum[0] += delta * countWeight[0][p][code];
@@ -249,39 +267,60 @@ static inline uint64_t lineWord(const FastBoard *b, int l, int p, int i, bool bl
     return (b->line[l][p] & ~range) | part;
 }
 
+// 通過同一格的四條線，更新前後的棋型
+typedef struct {
+    uint64_t before[4], after[4];
+    int start[4];
+} LineDiff;
+
+// 線上一個改變的位置：格號、方向、更新前後的 4 位元
+typedef struct { int cell, dir, old, now; } LineChange;
+
+// 重查方 p 通過格 c 的四條線，回傳改變的位置
+// 每個方向 16 位元，不含格 c 本身，由呼叫端處理
+static inline uint64_t refreshLines(FastBoard *b, int c, int p, bool blocked, LineDiff *diff) {
+    uint64_t changed = 0;
+    for (int d = 0; d < 4; d++) {
+        int l = cellLine[c][d], i = cellPos[c][d];
+        diff->before[d] = b->line[l][p];
+        diff->after[d] = lineWord(b, l, p, i, blocked);
+        b->line[l][p] = diff->after[d];
+        diff->start[d] = lineInfo[l].start;
+        uint64_t others = ~(15ULL << (4 * i));
+        changed |= changedCells((diff->before[d] ^ diff->after[d]) & others) << (16 * d);
+    }
+    return changed;
+}
+
+// 取出 changed 最低位元對應的改變
+static inline LineChange firstChange(const LineDiff *diff, uint64_t changed) {
+    int bit = __builtin_ctzll(changed);
+    int d = bit >> 4, i = bit & 15;
+    return (LineChange){diff->start[d] + i * STEP[d], d,
+                        (int)(diff->before[d] >> (4 * i) & 15), (int)(diff->after[d] >> (4 * i) & 15)};
+}
+
 // 更新方 p 在通過格 c 的四條線上有改變的棋型
 // u 為 NULL 時不留紀錄
 static inline void updateLines(FastBoard *b, int c, int p, bool blocked, FbUndo *u) {
-    uint64_t before[4], after[4];
-    uint64_t changed = 0;   // 每個方向 16 位元，記線上哪些位置改變
-    int start[4];
-    for (int d = 0; d < 4; d++) {
-        int l = cellLine[c][d], i = cellPos[c][d];
-        before[d] = b->line[l][p];
-        after[d] = lineWord(b, l, p, i, blocked);
-        b->line[l][p] = after[d];
-        start[d] = lineInfo[l].start;
-        uint64_t others = ~(15ULL << (4 * i));   // 格 c 本身由呼叫端處理
-        changed |= changedCells((before[d] ^ after[d]) & others) << (16 * d);
-    }
-
-    int n = u ? u->n : 0;
+    LineDiff diff;
+    uint64_t changed = refreshLines(b, c, p, blocked, &diff);
+    int top = b->changeTop;
     for (; changed; changed &= changed - 1) {
-        int bit = __builtin_ctzll(changed);
-        int d = bit >> 4, i = bit & 15;
-        int k = start[d] + i * STEP[d];
-        int old = (int)(before[d] >> (4 * i) & 15);
-        int now = (int)(after[d] >> (4 * i) & 15);
+        LineChange h = firstChange(&diff, changed);
+        int k = h.cell, oldCode = codeOf[h.old], nowCode = codeOf[h.now];
         uint64_t a = b->acc[k][p];
         int oldKey = b->key[k][p];
-        int key = oldKey ^ (codeOf[old] ^ codeOf[now]) << (4 * d);
+        int key = oldKey ^ (oldCode ^ nowCode) << (4 * h.dir);
         if (u) {
-            u->change[n++] = (FbChange){a, (uint16_t)oldKey, (uint8_t)k, (uint8_t)d, (uint8_t)p,
-                                        b->code[k][d][p], b->cls[k][p]};
+            b->changeAcc[top] = a;
+            b->changeKey[top] = (uint16_t)oldKey;
+            b->changeCell[top] = (uint8_t)k;
+            b->changeSideCls[top] = (uint8_t)(p << 3 | b->cls[k][p]);
+            top++;
         }
-        b->code[k][d][p] = codeOf[now];
         b->key[k][p] = (uint16_t)key;
-        a += accWeight[p][now] - accWeight[p][old];
+        a += accWeight[p][h.now] - accWeight[p][h.old];
         b->acc[k][p] = a;
         if (b->cell[k] == 0) {
             setClass(b, k, p, classOf(a));
@@ -289,19 +328,25 @@ static inline void updateLines(FastBoard *b, int c, int p, bool blocked, FbUndo 
             countCell(b, p, key, 1);
         } else {
             // 對手棋子處恆為 0，不會改變，這裡必為己方棋子
-            countLine(b, p, codeOf[old], -1);
-            countLine(b, p, codeOf[now], 1);
+            countLine(b, p, oldCode, -1);
+            countLine(b, p, nowCode, 1);
         }
     }
-    if (u) u->n = n;
+    if (u) {
+        u->n += top - b->changeTop;
+        b->changeTop = top;
+    }
 }
 
 void fbPlace(FastBoard *b, int c, int player) {
     int p = player - 1;
     FbUndo *u = &b->undo[b->depth++];
     u->cell = c;
+    u->changeStart = b->changeTop;
     u->n = 0;
     u->counts = b->counts;
+    u->whiteFourLines[0] = b->whiteFourLines[0];
+    u->whiteFourLines[1] = b->whiteFourLines[1];
     u->cls[0] = b->cls[c][0];
     u->cls[1] = b->cls[c][1];
 
@@ -310,14 +355,15 @@ void fbPlace(FastBoard *b, int c, int player) {
     setClass(b, c, 0, FB_NONE);
     setClass(b, c, 1, FB_NONE);
     b->cell[c] = (uint8_t)player;
-    b->occ[c / BOARD_MAX + 2] |= (uint16_t)(1u << (c % BOARD_MAX));
+    b->occ[cellRow[c]] |= cellOccBit[c];
     b->counts.stones[p]++;
     for (int d = 0; d < 4; d++) {
         int l = cellLine[c][d];
-        countLine(b, p, b->code[c][d][p], 1);
+        countLine(b, p, fbGetCode(b, c, d, p), 1);
         u->line[d][0] = b->line[l][0];
         u->line[d][1] = b->line[l][1];
         b->mask[l][p] |= (uint16_t)(1u << cellPos[c][d]);
+        if (p == 1) markWhiteFourLine(b, l);
     }
     updateLines(b, c, p, false, u);
     updateLines(b, c, 1 - p, true, u);
@@ -328,7 +374,9 @@ static void undoLast(FastBoard *b) {
     const FbUndo *u = &b->undo[--b->depth];
     int c = u->cell, p = b->cell[c] - 1;
     b->counts = u->counts;
-    b->occ[c / BOARD_MAX + 2] &= (uint16_t)~(1u << (c % BOARD_MAX));
+    b->whiteFourLines[0] = u->whiteFourLines[0];
+    b->whiteFourLines[1] = u->whiteFourLines[1];
+    b->occ[cellRow[c]] &= (uint16_t)~cellOccBit[c];
     b->cell[c] = 0;
     for (int d = 0; d < 4; d++) {
         int l = cellLine[c][d];
@@ -337,14 +385,14 @@ static void undoLast(FastBoard *b) {
         b->mask[l][p] &= (uint16_t)~(1u << cellPos[c][d]);
     }
     // 每格每方最多一筆，還原順序不影響結果
-    for (int i = 0; i < u->n; i++) {
-        const FbChange *h = &u->change[i];
-        int k = h->cell, q = h->side, now = b->cls[k][q];
-        b->code[k][h->dir][q] = h->code;
-        b->key[k][q] = h->key;
-        b->acc[k][q] = h->acc;
-        if (now != h->cls) moveClass(b, k, q, now, h->cls);
+    for (int i = u->changeStart; i < u->changeStart + u->n; i++) {
+        int k = b->changeCell[i], q = b->changeSideCls[i] >> 3;
+        int old = b->changeSideCls[i] & 7, now = b->cls[k][q];
+        b->key[k][q] = b->changeKey[i];
+        b->acc[k][q] = b->changeAcc[i];
+        if (now != old) moveClass(b, k, q, now, old);
     }
+    b->changeTop = u->changeStart;
     for (int q = 0; q < 2; q++) {
         if (u->cls[q] != FB_NONE) moveClass(b, c, q, FB_NONE, u->cls[q]);
     }
@@ -357,13 +405,16 @@ void fbRemove(FastBoard *b, int c) {
     }
     // 不是最後一手，既有紀錄全部作廢
     b->depth = 0;
+    b->changeTop = 0;
     int p = b->cell[c] - 1;
     b->counts.stones[p]--;
-    b->occ[c / BOARD_MAX + 2] &= (uint16_t)~(1u << (c % BOARD_MAX));
+    b->occ[cellRow[c]] &= (uint16_t)~cellOccBit[c];
     b->cell[c] = 0;
     for (int d = 0; d < 4; d++) {
-        countLine(b, p, b->code[c][d][p], -1);
-        b->mask[cellLine[c][d]][p] &= (uint16_t)~(1u << cellPos[c][d]);
+        int l = cellLine[c][d];
+        countLine(b, p, fbGetCode(b, c, d, p), -1);
+        b->mask[l][p] &= (uint16_t)~(1u << cellPos[c][d]);
+        if (p == 1 && !hasFourStones(b->mask[l][1])) b->whiteFourLines[l >> 6] &= ~(1ULL << (l & 63));
     }
     updateLines(b, c, p, false, NULL);
     updateLines(b, c, 1 - p, false, NULL);
@@ -374,7 +425,6 @@ void fbRemove(FastBoard *b, int c) {
         int key = 0;
         for (int d = 0; d < 4; d++) {
             int k = (int)(b->line[cellLine[c][d]][q] >> (4 * cellPos[c][d]) & 15);
-            b->code[c][d][q] = codeOf[k];
             key |= codeOf[k] << (4 * d);
             a += accWeight[q][k];
         }
@@ -383,6 +433,112 @@ void fbRemove(FastBoard *b, int c) {
         countCell(b, q, key, 1);
         setClass(b, c, q, classOf(a));
     }
+}
+
+// 算殺版的 updateLines，不更新評估用的欄位
+static void updateLinesVcf(FastBoard *b, int c, int p, bool blocked, FbVcfUndo *u) {
+    LineDiff diff;
+    uint64_t changed = refreshLines(b, c, p, blocked, &diff);
+    int n = u->n;
+    for (; changed; changed &= changed - 1) {
+        LineChange h = firstChange(&diff, changed);
+        int k = h.cell;
+        uint64_t a = b->acc[k][p];
+        u->acc[n] = a;
+        u->cell[n] = (uint8_t)k;
+        u->sideCls[n] = (uint8_t)(p << 3 | b->cls[k][p]);
+        n++;
+        a += accWeight[p][h.now] - accWeight[p][h.old];
+        b->acc[k][p] = a;
+        if (b->cell[k] == 0) setClass(b, k, p, classOf(a));
+    }
+    u->n = n;
+}
+
+void fbPlaceVcf(FastBoard *b, int c, int player, FbVcfUndo *u) {
+    int p = player - 1;
+    u->n = 0;
+    for (int q = 0; q < 2; q++) {
+        for (int k = 0; k < FB_CLASSES; k++) u->setCount[q][k] = b->counts.setCount[q][k];
+        u->stones[q] = b->counts.stones[q];
+        u->cls[q] = b->cls[c][q];
+        u->whiteFourLines[q] = b->whiteFourLines[q];
+    }
+
+    setClass(b, c, 0, FB_NONE);
+    setClass(b, c, 1, FB_NONE);
+    b->cell[c] = (uint8_t)player;
+    b->counts.stones[p]++;
+    for (int d = 0; d < 4; d++) {
+        int l = cellLine[c][d];
+        u->line[d][0] = b->line[l][0];
+        u->line[d][1] = b->line[l][1];
+        b->mask[l][p] |= (uint16_t)(1u << cellPos[c][d]);
+        if (p == 1) markWhiteFourLine(b, l);
+    }
+    updateLinesVcf(b, c, p, false, u);
+    updateLinesVcf(b, c, 1 - p, true, u);
+}
+
+void fbRemoveVcf(FastBoard *b, int c, int player, const FbVcfUndo *u) {
+    int p = player - 1;
+    for (int q = 0; q < 2; q++) {
+        for (int k = 0; k < FB_CLASSES; k++) b->counts.setCount[q][k] = u->setCount[q][k];
+        b->counts.stones[q] = u->stones[q];
+        b->whiteFourLines[q] = u->whiteFourLines[q];
+    }
+    b->cell[c] = 0;
+    for (int d = 0; d < 4; d++) {
+        int l = cellLine[c][d];
+        b->line[l][0] = u->line[d][0];
+        b->line[l][1] = u->line[d][1];
+        b->mask[l][p] &= (uint16_t)~(1u << cellPos[c][d]);
+    }
+    for (int i = 0; i < u->n; i++) {
+        int k = u->cell[i], q = u->sideCls[i] >> 3;
+        int old = u->sideCls[i] & 7, now = b->cls[k][q];
+        b->acc[k][q] = u->acc[i];
+        if (now != old) moveClass(b, k, q, now, old);
+    }
+    for (int q = 0; q < 2; q++) {
+        if (u->cls[q] != FB_NONE) moveClass(b, c, q, FB_NONE, u->cls[q]);
+    }
+}
+
+// 禁手判定試下的還原紀錄，只含黑棋的 line 與 acc
+typedef struct {
+    LineDiff diff;
+    uint64_t acc[FB_MAX_CHANGES / 2];
+    uint8_t cell[FB_MAX_CHANGES / 2];
+    int n;
+} JudgeUndo;
+
+// 禁手判定用的試下，只更新 cell、mask 與黑棋的 line、acc
+// 撤銷前只能呼叫 fbJudge 判定黑棋
+static void placeJudge(FastBoard *b, int c, int player, JudgeUndo *u) {
+    b->cell[c] = (uint8_t)player;
+    for (int d = 0; d < 4; d++) b->mask[cellLine[c][d]][player - 1] |= (uint16_t)(1u << cellPos[c][d]);
+    uint64_t changed = refreshLines(b, c, 0, player == 2, &u->diff);
+    int n = 0;
+    for (; changed; changed &= changed - 1) {
+        LineChange h = firstChange(&u->diff, changed);
+        uint64_t a = b->acc[h.cell][0];
+        u->acc[n] = a;
+        u->cell[n] = (uint8_t)h.cell;
+        n++;
+        b->acc[h.cell][0] = a + accWeight[0][h.now] - accWeight[0][h.old];
+    }
+    u->n = n;
+}
+
+static void removeJudge(FastBoard *b, int c, int player, const JudgeUndo *u) {
+    b->cell[c] = 0;
+    for (int d = 0; d < 4; d++) {
+        int l = cellLine[c][d];
+        b->line[l][0] = u->diff.before[d];
+        b->mask[l][player - 1] &= (uint16_t)~(1u << cellPos[c][d]);
+    }
+    for (int i = 0; i < u->n; i++) b->acc[u->cell[i]][0] = u->acc[i];
 }
 
 void fbInit(FastBoard *b, int board[BOARD_MAX][BOARD_MAX]) {
@@ -395,6 +551,7 @@ void fbInit(FastBoard *b, int board[BOARD_MAX][BOARD_MAX]) {
         if (player != 0) fbPlace(b, c, player);
     }
     b->depth = 0;
+    b->changeTop = 0;
 }
 
 // 5x5 內有子的空格，每列一組位元
@@ -403,6 +560,19 @@ static void nearRows(const FastBoard *b, uint16_t rows[BOARD_MAX]) {
         unsigned int r = b->occ[y] | b->occ[y + 1] | b->occ[y + 2] | b->occ[y + 3] | b->occ[y + 4];
         r |= r << 1 | r << 2 | r >> 1 | r >> 2;
         rows[y] = (uint16_t)(r & ~b->occ[y + 2] & ((1u << BOARD_MAX) - 1));
+    }
+}
+
+// 3x3 內有子，或八個方向上距離 2 有子的空格
+static void starRows(const FastBoard *b, uint16_t rows[BOARD_MAX]) {
+    for (int y = 0; y < BOARD_MAX; y++) {
+        unsigned int same = b->occ[y + 2];
+        unsigned int next = b->occ[y + 1] | b->occ[y + 3];   // 相鄰兩列
+        unsigned int far = b->occ[y] | b->occ[y + 4];        // 相隔一列
+        unsigned int r = same << 1 | same >> 1 | same << 2 | same >> 2;
+        r |= next | next << 1 | next >> 1;
+        r |= far | far << 2 | far >> 2;
+        rows[y] = (uint16_t)(r & ~same & ((1u << BOARD_MAX) - 1));
     }
 }
 
@@ -439,7 +609,7 @@ bool fbMakesThree(const FastBoard *b, int c, int player) {
 int fbListFourLines(const FastBoard *b, int c, int player, uint8_t cells[FB_FOUR_LINE_CELLS]) {
     int n = 0;
     for (int d = 0; d < 4; d++) {
-        if (!isFourCode(b->code[c][d][player - 1])) continue;
+        if (!isFourCode(fbGetCode(b, c, d, player - 1))) continue;
         int pos = cellPos[c][d], len = lineInfo[cellLine[c][d]].len;
         for (int i = pos - 5; i <= pos + 5; i++) {
             if (i == pos || i < 0 || i >= len) continue;
@@ -450,30 +620,25 @@ int fbListFourLines(const FastBoard *b, int c, int player, uint8_t cells[FB_FOUR
     return n;
 }
 
-// 不到四子的線不可能有長連型的四
-static inline bool hasFourStones(int stones) {
-    stones &= stones - 1;
-    stones &= stones - 1;
-    return (stones & (stones - 1)) != 0;
-}
-
 // 連續六格沒有黑子且恰有四顆白子時，兩個空格互為落子點與成五點
 FbSet fbOverlineFours(const FastBoard *b) {
     FbSet found = {{0}};
-    for (int l = 0; l < FB_LINES; l++) {
-        int white = b->mask[l][1];
-        if (!hasFourStones(white)) continue;
-        // starts 的位元 i 表示從 i 起的六格都沒有黑子
-        int open = ~b->mask[l][0] & ((1 << lineInfo[l].len) - 1);
-        int pairs = open & open >> 1;
-        int starts = pairs & pairs >> 2 & pairs >> 4;
-        for (; starts; starts &= starts - 1) {
-            int empty = (63 << __builtin_ctz((unsigned)starts)) & ~white;
-            int second = empty & (empty - 1);
-            if (second == 0 || (second & (second - 1)) != 0) continue;
-            for (; empty; empty &= empty - 1) {
-                int c = lineInfo[l].start + __builtin_ctz((unsigned)empty) * lineInfo[l].step;
-                found.w[c >> 6] |= 1ULL << (c & 63);
+    for (int i = 0; i < 2; i++) {
+        for (uint64_t lines = b->whiteFourLines[i]; lines; lines &= lines - 1) {
+            int l = i * 64 + __builtin_ctzll(lines);
+            int white = b->mask[l][1];
+            // starts 的位元 k 表示從 k 起的六格都沒有黑子
+            int open = ~b->mask[l][0] & ((1 << lineInfo[l].len) - 1);
+            int pairs = open & open >> 1;
+            int starts = pairs & pairs >> 2 & pairs >> 4;
+            for (; starts; starts &= starts - 1) {
+                int empty = (63 << __builtin_ctz((unsigned)starts)) & ~white;
+                int second = empty & (empty - 1);
+                if (second == 0 || (second & (second - 1)) != 0) continue;
+                for (; empty; empty &= empty - 1) {
+                    int c = lineInfo[l].start + __builtin_ctz((unsigned)empty) * lineInfo[l].step;
+                    found.w[c >> 6] |= 1ULL << (c & 63);
+                }
             }
         }
     }
@@ -482,7 +647,7 @@ FbSet fbOverlineFours(const FastBoard *b) {
 
 int fbListFours(const FastBoard *b, int player, uint8_t cells[FB_CELLS]) {
     int n = fbListCells(b, player - 1, FB_LIVE_FOUR, FB_FOUR, cells);
-    if (player == 1) return n;
+    if (player == 1 || !fbMayHaveOverlineFour(b)) return n;
     FbSet overline = fbOverlineFours(b);
     for (int i = 0; i < 4; i++) {
         uint64_t w = overline.w[i];
@@ -556,11 +721,13 @@ int fbJudge(FastBoard *b, int c, int player) {
     if (FIELD(a, F_THREE) >= 2) {
         // 三三：至少兩個三能推進到合法活四才是禁手
         int advance = 0;
-        fbPlace(b, c, 1);
+        JudgeUndo u;
+        placeJudge(b, c, 1, &u);
         for (int d = 0; d < 4 && advance < 2; d++) {
-            if (isThreeCode(b->code[c][d][0]) && canAdvance(b, c, d)) advance++;
+            int code = codeOf[b->line[cellLine[c][d]][0] >> (4 * cellPos[c][d]) & 15];
+            if (isThreeCode(code) && canAdvance(b, c, d)) advance++;
         }
-        fbRemove(b, c);
+        removeJudge(b, c, 1, &u);
         if (advance >= 2) return -3;
     }
     // 四四：兩個方向各有四，或同一條線上有兩個四
@@ -575,16 +742,16 @@ int fbListFoulMakers(FastBoard *b, int c, uint8_t cells[FB_CELLS]) {
     int n = 0;
     for (int k = 0; k < FB_CELLS; k++) {
         if (b->cell[k] != 0 || k == c) continue;
-        fbPlace(b, k, 2);
+        JudgeUndo u;
+        placeJudge(b, k, 2, &u);
         if (fbJudge(b, c, 1) < 1) cells[n++] = (uint8_t)k;
-        fbRemove(b, k);
+        removeJudge(b, k, 2, &u);
     }
     return n;
 }
 
-int fbListLegal(FastBoard *b, int player, uint8_t cells[FB_CELLS]) {
-    uint16_t rows[BOARD_MAX];
-    nearRows(b, rows);
+// 依格號順序列出 rows 中的合法格
+static int listLegalRows(FastBoard *b, int player, const uint16_t rows[BOARD_MAX], uint8_t cells[FB_CELLS]) {
     int n = 0;
     for (int y = 0; y < BOARD_MAX; y++) {
         for (unsigned int r = rows[y]; r; r &= r - 1) {
@@ -599,6 +766,18 @@ int fbListLegal(FastBoard *b, int player, uint8_t cells[FB_CELLS]) {
         }
     }
     return n;
+}
+
+int fbListLegal(FastBoard *b, int player, uint8_t cells[FB_CELLS]) {
+    uint16_t rows[BOARD_MAX];
+    nearRows(b, rows);
+    return listLegalRows(b, player, rows, cells);
+}
+
+int fbListLegalStar(FastBoard *b, int player, uint8_t cells[FB_CELLS]) {
+    uint16_t rows[BOARD_MAX];
+    starRows(b, rows);
+    return listLegalRows(b, player, rows, cells);
 }
 
 int fbGenMoves(FastBoard *b, int player, Move *moves) {

@@ -85,8 +85,7 @@ static void checkBoardState(int board[BOARD_MAX][BOARD_MAX]) {
                 int line[16] = {0}, codes[4];
                 for (int d = 0; d < 4; d++) {
                     int code = patternTable[encodeWindow(board, x, y, dx[d], dy[d], p + 1)];
-                    assert(fastBoard.code[c][d][p] == code);
-                    assert((fastBoard.key[c][p] >> (4 * d) & 15) == code);
+                    assert(fbGetCode(&fastBoard, c, d, p) == code);
                     codes[d] = code;
                     line[code]++;
                 }
@@ -134,6 +133,34 @@ static void checkBoardState(int board[BOARD_MAX][BOARD_MAX]) {
     }
     idxValid = saved;
 }
+
+// 算殺只維護部分欄位，與整盤重算的結果比對這些欄位
+static void checkVcfState(int board[BOARD_MAX][BOARD_MAX]) {
+    static FastBoard fresh;
+    fbInit(&fresh, board);
+    for (int l = 0; l < FB_LINES; l++) {
+        for (int p = 0; p < 2; p++) {
+            assert(fastBoard.line[l][p] == fresh.line[l][p]);
+            assert(fastBoard.mask[l][p] == fresh.mask[l][p]);
+        }
+    }
+    for (int c = 0; c < FB_CELLS; c++) {
+        assert(fastBoard.cell[c] == fresh.cell[c]);
+        for (int p = 0; p < 2; p++) {
+            assert(fastBoard.cls[c][p] == fresh.cls[c][p]);
+            // 對手棋子處的累加值無意義
+            if (fresh.cell[c] != 2 - p) assert(fastBoard.acc[c][p] == fresh.acc[c][p]);
+        }
+    }
+    for (int p = 0; p < 2; p++) {
+        assert(fastBoard.counts.stones[p] == fresh.counts.stones[p]);
+        assert(fastBoard.whiteFourLines[p] == fresh.whiteFourLines[p]);
+        for (int k = 0; k < FB_CLASSES; k++) {
+            assert(fastBoard.counts.setCount[p][k] == fresh.counts.setCount[p][k]);
+            for (int i = 0; i < 4 && k != FB_NONE; i++) assert(fastBoard.set[p][k].w[i] == fresh.set[p][k].w[i]);
+        }
+    }
+}
 #endif
 
 void rebuildBoardState(int board[BOARD_MAX][BOARD_MAX]) {
@@ -160,13 +187,43 @@ void removeStone(int board[BOARD_MAX][BOARD_MAX], int x, int y) {
 }
 
 void playStone(int board[BOARD_MAX][BOARD_MAX], int c, int player) {
-    int x = c % BOARD_MAX, y = c / BOARD_MAX;
-    placeStone(board, x, y, player);
-    updateZobristKey(x, y, player);
+#ifdef BOARD_STATE_CHECK
+    placeStone(board, c % BOARD_MAX, c / BOARD_MAX, player);
+#else
+    (void)board;
+    fbPlace(&fastBoard, c, player);
+#endif
+    updateZobristKeyCell(c, player);
 }
 
 void takeBack(int board[BOARD_MAX][BOARD_MAX], int c, int player) {
-    int x = c % BOARD_MAX, y = c / BOARD_MAX;
-    removeStone(board, x, y);
-    updateZobristKey(x, y, player);
+#ifdef BOARD_STATE_CHECK
+    removeStone(board, c % BOARD_MAX, c / BOARD_MAX);
+#else
+    (void)board;
+    fbRemove(&fastBoard, c);
+#endif
+    updateZobristKeyCell(c, player);
+}
+
+void playStoneVcf(int board[BOARD_MAX][BOARD_MAX], int c, int player, FbVcfUndo *u) {
+    fbPlaceVcf(&fastBoard, c, player, u);
+    updateZobristKeyCell(c, player);
+#ifdef BOARD_STATE_CHECK
+    board[c / BOARD_MAX][c % BOARD_MAX] = player;
+    checkVcfState(board);
+#else
+    (void)board;
+#endif
+}
+
+void takeBackVcf(int board[BOARD_MAX][BOARD_MAX], int c, int player, const FbVcfUndo *u) {
+    fbRemoveVcf(&fastBoard, c, player, u);
+    updateZobristKeyCell(c, player);
+#ifdef BOARD_STATE_CHECK
+    board[c / BOARD_MAX][c % BOARD_MAX] = 0;
+    checkVcfState(board);
+#else
+    (void)board;
+#endif
 }

@@ -177,8 +177,8 @@ Rapfi：
 插樁的函數：
 
 - 搜索：`miniMax`（遞迴，只計次）、`vcfRootMate`、`vcfLeafMate`
-- 候選與防守應手：`fbListLegal`、`fbListFours`、`fbListFoulMakers`
-- 盤面：`fbEvaluate`、`fbScore`、`fbJudge`、`fbPlace`、`fbRemove`
+- 候選與防守應手：`fbListLegalStar`、`fbListFours`、`fbListFoulMakers`
+- 盤面：`fbEvaluate`、`fbScore`、`fbJudge`、`fbPlace`、`fbRemove`，算殺用的 `fbPlaceVcf`、`fbRemoveVcf`
 
 `checkLine`、`genMoves`、`evaluate` 等直接讀盤面的函數只供規則入口與測試使用，搜索不經過它們，所以不插樁。
 
@@ -186,7 +186,7 @@ Rapfi：
 
 ### 數字的意義
 
-- 秒數是 inclusive 且互相巢狀的（`fbListLegal` 呼叫 `fbJudge`，`fbJudge` 又呼叫 `fbPlace`），不能相加當 100%
+- 秒數是 inclusive 且互相巢狀的（`vcfLeafMate` 呼叫 `fbListFours` 與 `fbPlaceVcf`），不能相加當 100%
 - 每一行讀作「該函數的總耗時佔這一手的比例」
 - 呼叫數上萬的函數，秒數已經不能用，這些列會標 `*`：只讀呼叫數，工作量改用 `bench.py budget`
 
@@ -199,7 +199,7 @@ Rapfi：
 `bench.py budget` 量整場搜索，盤面取自 `lib/positions.py`，與 `hotspots` 同一組：
 
 - 每個函數讀寫 `board` 與 `fastBoard` 各欄位幾次、各佔多少
-- 每次落子平均改變幾格的棋型，這是增量維護的主要成本
+- 主搜索每次落子平均改變幾格的棋型，這是增量維護的主要成本
 
 `budget` 與 `hotspots` 都不設節點上限，此時搜索以 `MAX_DEPTH` 封頂，不會用到迭代加深的層數上限。
 

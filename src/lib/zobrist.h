@@ -16,6 +16,7 @@ void clearHashTable(void);
 
 unsigned long long computeZobristKey(int board[BOARD_MAX][BOARD_MAX]);
 void updateZobristKey(int x, int y, int player);
+void updateZobristKeyCell(int c, int player);   // 以格號指定位置
 
 // currentZobristKey 只含棋子，再加上行棋方才能當局面的 key
 unsigned long long positionKey(int player);

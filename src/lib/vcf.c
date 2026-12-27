@@ -34,7 +34,8 @@ static int mateAfterFour(int board[BOARD_MAX][BOARD_MAX], int attacker, int four
     if (fbJudge(&fastBoard, block, defender) < 1) return 3;   // 黑棋擋在禁手點
 
     // 唯一的成五點被擋住，攻方這時沒有成五點
-    playStone(board, block, defender);
+    FbVcfUndo u;
+    playStoneVcf(board, block, defender, &u);
     int counter = fastBoard.counts.setCount[defender - 1][FB_FIVE];
     int mate = MATE_NONE;
     if (counter <= 1) {
@@ -44,7 +45,7 @@ static int mateAfterFour(int board[BOARD_MAX][BOARD_MAX], int attacker, int four
         mate = mateSearch(board, attacker, fours - 1, only, budget, &next);
         if (mate > 0) mate += 2;
     }
-    takeBack(board, block, defender);
+    takeBackVcf(board, block, defender, &u);
     return mate;
 }
 
@@ -66,9 +67,10 @@ static int mateSearch(int board[BOARD_MAX][BOARD_MAX], int attacker, int fours, 
         int c = cells[i];
         if (only >= 0 && c != only) continue;
         if (fbJudge(&fastBoard, c, attacker) < 1) continue;
-        playStone(board, c, attacker);
+        FbVcfUndo u;
+        playStoneVcf(board, c, attacker, &u);
         int mate = mateAfterFour(board, attacker, fours, budget);
-        takeBack(board, c, attacker);
+        takeBackVcf(board, c, attacker, &u);
         if (mate > 0) {
             *first = c;
             return mate;
@@ -85,7 +87,7 @@ static bool hasFourMove(int attacker) {
     for (int k = FB_LIVE_FOUR; k <= FB_FOUR; k++) {
         if (fastBoard.counts.setCount[attacker - 1][k] > 0) return true;
     }
-    if (attacker == 1) return false;
+    if (attacker == 1 || !fbMayHaveOverlineFour(&fastBoard)) return false;
     FbSet overline = fbOverlineFours(&fastBoard);
     return (overline.w[0] | overline.w[1] | overline.w[2] | overline.w[3]) != 0;
 }

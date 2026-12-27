@@ -53,7 +53,7 @@ python Gomoku.py
 
 ```bash
 cd src/
-gcc -O2 -I lib -shared -fPIC -o ai.dll lib/zobrist.c lib/pattern.c lib/fastboard.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
+gcc -O3 -I lib -shared -fPIC -o ai.dll lib/zobrist.c lib/pattern.c lib/fastboard.c lib/boardstate.c lib/lines.c lib/eval.c lib/movegen.c lib/vcf.c lib/search.c ai.c
 ```
 
 不要用 `lib/*.c` 展開，`lib/ai_unity.c` 會造成重複定義。

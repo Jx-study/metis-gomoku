@@ -11,8 +11,8 @@
 #include <stdint.h>
 
 /* 生成檔：函數定義已改名為 prof_real_*，呼叫處維持原名，連結時綁到下方 wrapper。
-   ai.c 內部彼此的呼叫也會經過 wrapper，這是刻意的：fbPlace 的耗時包含
-   它被主搜索、算殺與 fbJudge 各處呼叫的部分。 */
+   ai.c 內部彼此的呼叫也會經過 wrapper，這是刻意的：例如 fbJudge 的
+   耗時包含它被主搜索、算殺與候選列舉各處呼叫的部分。 */
 #include "ai_profiled_core.generated.c"
 
 /* 高解析度計時：clock() 在 Windows 上只有 ~15ms 粒度，量 fbPlace 這種
@@ -42,7 +42,7 @@
 long long g_miniMaxCalls = 0;
 long long g_vcfRootMateCalls = 0;
 long long g_vcfLeafMateCalls = 0;
-long long g_fbListLegalCalls = 0;
+long long g_fbListLegalStarCalls = 0;
 long long g_fbListFoursCalls = 0;
 long long g_fbListFoulMakersCalls = 0;
 long long g_fbEvaluateCalls = 0;
@@ -50,10 +50,12 @@ long long g_fbScoreCalls = 0;
 long long g_fbJudgeCalls = 0;
 long long g_fbPlaceCalls = 0;
 long long g_fbRemoveCalls = 0;
+long long g_fbPlaceVcfCalls = 0;
+long long g_fbRemoveVcfCalls = 0;
 
 static double g_vcfRootMateSec = 0.0;
 static double g_vcfLeafMateSec = 0.0;
-static double g_fbListLegalSec = 0.0;
+static double g_fbListLegalStarSec = 0.0;
 static double g_fbListFoursSec = 0.0;
 static double g_fbListFoulMakersSec = 0.0;
 static double g_fbEvaluateSec = 0.0;
@@ -61,6 +63,8 @@ static double g_fbScoreSec = 0.0;
 static double g_fbJudgeSec = 0.0;
 static double g_fbPlaceSec = 0.0;
 static double g_fbRemoveSec = 0.0;
+static double g_fbPlaceVcfSec = 0.0;
+static double g_fbRemoveVcfSec = 0.0;
 
 void resetProfileCounters(void) {
     g_miniMaxCalls = 0;
@@ -68,8 +72,8 @@ void resetProfileCounters(void) {
     g_vcfRootMateSec = 0.0;
     g_vcfLeafMateCalls = 0;
     g_vcfLeafMateSec = 0.0;
-    g_fbListLegalCalls = 0;
-    g_fbListLegalSec = 0.0;
+    g_fbListLegalStarCalls = 0;
+    g_fbListLegalStarSec = 0.0;
     g_fbListFoursCalls = 0;
     g_fbListFoursSec = 0.0;
     g_fbListFoulMakersCalls = 0;
@@ -84,11 +88,15 @@ void resetProfileCounters(void) {
     g_fbPlaceSec = 0.0;
     g_fbRemoveCalls = 0;
     g_fbRemoveSec = 0.0;
+    g_fbPlaceVcfCalls = 0;
+    g_fbPlaceVcfSec = 0.0;
+    g_fbRemoveVcfCalls = 0;
+    g_fbRemoveVcfSec = 0.0;
 }
 
 double getVcfRootMateSeconds(void) { return g_vcfRootMateSec; }
 double getVcfLeafMateSeconds(void) { return g_vcfLeafMateSec; }
-double getFbListLegalSeconds(void) { return g_fbListLegalSec; }
+double getFbListLegalStarSeconds(void) { return g_fbListLegalStarSec; }
 double getFbListFoursSeconds(void) { return g_fbListFoursSec; }
 double getFbListFoulMakersSeconds(void) { return g_fbListFoulMakersSec; }
 double getFbEvaluateSeconds(void) { return g_fbEvaluateSec; }
@@ -96,8 +104,10 @@ double getFbScoreSeconds(void) { return g_fbScoreSec; }
 double getFbJudgeSeconds(void) { return g_fbJudgeSec; }
 double getFbPlaceSeconds(void) { return g_fbPlaceSec; }
 double getFbRemoveSeconds(void) { return g_fbRemoveSec; }
+double getFbPlaceVcfSeconds(void) { return g_fbPlaceVcfSec; }
+double getFbRemoveVcfSeconds(void) { return g_fbRemoveVcfSec; }
 
-/* 巢狀耗時的處理：fbPlace 由主搜索、算殺與 fbJudge 等呼叫，
+/* 巢狀耗時的處理：fbJudge 由主搜索、算殺與候選列舉呼叫，
    各自的秒數會重疊，不能直接相加當「總計 100%」。每個數字都是
    「該函數的 inclusive 總耗時佔單手 aiRound 的比例」，分開讀。
    miniMax 是遞迴的，只計次不計時（inclusive 時間等於整次搜索，無資訊）。
@@ -105,9 +115,10 @@ double getFbRemoveSeconds(void) { return g_fbRemoveSec; }
    呼叫次數極高的函數（fbPlace、fbRemove 一手可達數十萬次）的佔比含 profNow()
    自身的開銷。這類函數的秒數不能用，只讀呼叫數，工作量改用 bench.py budget。 */
 
-int miniMax(int board[BOARD_MAX][BOARD_MAX], int player, int depth, int alpha, int beta, int ply) {
+int miniMax(int board[BOARD_MAX][BOARD_MAX], int player, int depth, int alpha, int beta, int ply,
+            bool cutNode) {
     g_miniMaxCalls++;
-    return prof_real_miniMax(board, player, depth, alpha, beta, ply);
+    return prof_real_miniMax(board, player, depth, alpha, beta, ply, cutNode);
 }
 
 int vcfRootMate(int board[BOARD_MAX][BOARD_MAX], int attacker, int *first) {
@@ -126,11 +137,11 @@ int vcfLeafMate(int board[BOARD_MAX][BOARD_MAX], int attacker, int budget, int *
     return r;
 }
 
-int fbListLegal(FastBoard *b, int player, uint8_t cells[FB_CELLS]) {
-    g_fbListLegalCalls++;
+int fbListLegalStar(FastBoard *b, int player, uint8_t cells[FB_CELLS]) {
+    g_fbListLegalStarCalls++;
     double t0 = profNow();
-    int r = prof_real_fbListLegal(b, player, cells);
-    g_fbListLegalSec += profNow() - t0;
+    int r = prof_real_fbListLegalStar(b, player, cells);
+    g_fbListLegalStarSec += profNow() - t0;
     return r;
 }
 
@@ -186,4 +197,18 @@ void fbRemove(FastBoard *b, int c) {
     double t0 = profNow();
     prof_real_fbRemove(b, c);
     g_fbRemoveSec += profNow() - t0;
+}
+
+void fbPlaceVcf(FastBoard *b, int c, int player, FbVcfUndo *u) {
+    g_fbPlaceVcfCalls++;
+    double t0 = profNow();
+    prof_real_fbPlaceVcf(b, c, player, u);
+    g_fbPlaceVcfSec += profNow() - t0;
+}
+
+void fbRemoveVcf(FastBoard *b, int c, int player, const FbVcfUndo *u) {
+    g_fbRemoveVcfCalls++;
+    double t0 = profNow();
+    prof_real_fbRemoveVcf(b, c, player, u);
+    g_fbRemoveVcfSec += profNow() - t0;
 }

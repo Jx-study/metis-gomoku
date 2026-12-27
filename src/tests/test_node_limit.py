@@ -235,66 +235,41 @@ def test_aborted_layer_leaves_a_proven_loss(engine, name):
     assert replaced, "沒有任何上限停在 trap 證明必敗之後，要重挑場景或上限範圍"
 
 
-# 黑白交替；依序重播白棋的每一手，置換表與歷史分數才與實際對局相同
-MOSTLY_LOST_GAME = [(7, 7), (7, 6), (6, 6), (5, 5), (8, 7), (5, 6), (7, 8), (6, 9), (8, 8)]
+# 黑白交替，輪到白棋；排序在前的手都會證明必敗，中止時採用的手不是其中撐得最久的
+MOSTLY_LOST = [(x - 7, y - 7, BLACK if i % 2 == 0 else WHITE) for i, (x, y) in enumerate(
+    [(7, 7), (7, 6), (6, 6), (5, 5), (8, 7), (5, 6), (7, 8), (6, 9), (8, 8)])]
 
 
-def test_aborted_layer_skips_low_ranked_moves(engine):
-    """排序在前的手幾乎都已證明必敗時，不改下排序很後面的手。
+def search_mostly_lost(engine, limit):
+    """搜到上限後，回傳採用的手，以及已證明必敗的手與黑棋的必勝分數。
 
-    (3, 3) 是排序最前、還沒證明必敗的手，離雙方的棋子很遠，擋不住任何威脅。
+    必敗從置換表中下了之後的局面讀取，黑棋的分數越低，取勝所需的手數越多。
     """
     if engine.bm != 15:
         pytest.skip("場景以 15 路棋盤撰寫")
-    offsets = [(x - 7, y - 7, BLACK if i % 2 == 0 else WHITE) for i, (x, y) in enumerate(MOSTLY_LOST_GAME)]
-    limit = 450000
-    engine.lib.initTranspositionTable()
-    for count in (3, 5, 7, 9):
-        move, nodes, _, before = engine.search(offsets[:count], WHITE, limit, reset=False)
-    assert nodes == limit + 1, "最後一手沒有中途停止，要重挑場景"
-    assert_legal(engine, before, move, WHITE)
-    assert engine.lib.getSearchScore() > -DECIDED_SCORE, "沒有搜完就宣稱必敗"
-    assert move != (3, 3)
-
-
-# 輪到白棋，排序在前的手都已證明必敗，中止時採用的手不是其中撐得最久的
-MOSTLY_LOST = """
-    ...............
-    ........O......
-    ........XO.....
-    ....X..OX......
-    ....X.OXXX.....
-    ...X.OXXXOX....
-    ...XOXOXOOOOX..
-    ...XOOOXOO.....
-    ...OOXOOXXO....
-    ...XXOXO.......
-    ...XOOOOX......
-    ..XX.X.XX......
-    .OO............
-    ...............
-    ...............
-"""
-
-
-def test_aborted_layer_plays_the_longest_surviving_move(engine):
-    """沒有排序靠前的未證明手時，改下撐得最久的必敗手，不留在中止時採用的手。
-
-    每一手撐多久，從置換表中下了之後的局面讀取：黑棋的分數越低，取勝所需的手數越多。
-    """
-    if engine.bm != 15:
-        pytest.skip("場景以 15 路棋盤撰寫")
-    limit = 350000
-    offsets = parse_rows(MOSTLY_LOST)
-    move, nodes, _, before = engine.search(offsets, WHITE, limit)
+    move, nodes, _, before = engine.search(MOSTLY_LOST, WHITE, limit)
     assert nodes == limit + 1, "沒有中途停止，要重挑場景"
-    assert engine.lib.getSearchScore() > -DECIDED_SCORE, "沒有搜完就宣稱必敗"
+    assert_legal(engine, before, move, WHITE)
+    assert engine.lib.getSearchScore() > -DECIDED_SCORE, "還有沒證明必敗的手，不能宣稱必敗"
     wins = {}
     for y, row in enumerate(before):
         for x, stone in enumerate(row):
-            entry = None if stone else engine.hash_entry(offsets + [(x - 7, y - 7, WHITE)], BLACK)
+            entry = None if stone else engine.hash_entry(MOSTLY_LOST + [(x - 7, y - 7, WHITE)], BLACK)
             if entry and entry.score >= DECIDED_SCORE and entry.flag != HASH_UPPER:
                 wins[x, y] = entry.score
+    return move, wins
+
+
+@pytest.mark.parametrize("limit", [171000, 172500, 174000])
+def test_aborted_layer_skips_low_ranked_moves(engine, limit):
+    """排序在前的手都已證明必敗時，留在必敗手中，不改下排序很後面、還沒證明必敗的手。"""
+    move, wins = search_mostly_lost(engine, limit)
+    assert move in wins
+
+
+def test_aborted_layer_plays_the_longest_surviving_move(engine):
+    """沒有排序靠前的未證明手時，改下撐得最久的必敗手，不留在中止時採用的手。"""
+    move, wins = search_mostly_lost(engine, 172500)
     assert len(set(wins.values())) > 1, "必敗手撐的手數都相同，測不出挑選，要重挑場景"
     assert wins.get(move) == min(wins.values())
 

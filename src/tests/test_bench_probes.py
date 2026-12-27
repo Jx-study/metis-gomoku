@@ -39,7 +39,7 @@ def assert_compiles(path):
 
 def test_budget_probes_match_engine(engine_source):
     _, funcs, sites = count_budget.instrument(engine_source)
-    assert {"fbPlace", "fbRemove", "updateLines", "fbListLegal", "miniMax"} <= set(funcs)
+    assert {"fbPlace", "fbRemove", "fbPlaceVcf", "fbRemoveVcf", "updateLines", "fbListLegalStar", "miniMax"} <= set(funcs)
     assert {array for _, array, _ in sites} == {*count_budget.ARRAYS, *count_budget.FIELDS}
 
 
@@ -59,9 +59,21 @@ def test_budget_counts_every_fastboard_array():
         return {name: dims.count("[") for name, dims in re.findall(r"(\w+)((?:\[[^\]]*\])+)", body)}
 
     expected = arrays("FastBoard")
-    del expected["undo"]   # 還原紀錄不計
+    # 還原紀錄不計
+    for name in ("undo", "changeAcc", "changeKey", "changeCell", "changeSideCls"):
+        del expected[name]
     expected.update({"counts." + name: dims for name, dims in arrays("FbCounts").items()})
     assert count_budget.FIELDS == expected
+
+
+def test_budget_reports_changed_cells(capsys):
+    # 報表靠陣列名稱找計數，欄位改名後會無聲變成 0
+    funcs, sites = ["fbPlace", "updateLines"], [("updateLines", "key", True)]
+    count_budget.report([("盤面", [2, 4], [10])], funcs, sites)
+    assert "平均改變 5.0 格" in capsys.readouterr().out
+    with open(os.path.join(LIB_DIR, "fastboard.c"), encoding="utf-8") as f:
+        _, _, found = count_budget.count_accesses(f.read())
+    assert found.count(("updateLines", "key", True)) == 1
 
 
 def test_budget_attributes_reads_and_writes_to_functions():

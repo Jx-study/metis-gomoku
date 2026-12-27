@@ -20,7 +20,7 @@ EXPORTED_FUNCTIONS = [
 ]
 
 FLAGS = [
-    "-O2",
+    "-O3",
     "-sMODULARIZE=1", "-sEXPORT_ES6=1", "-sENVIRONMENT=web,worker,node",
     "-sEXPORTED_FUNCTIONS=" + ",".join(EXPORTED_FUNCTIONS),
     "-sEXPORTED_RUNTIME_METHODS=HEAP32",

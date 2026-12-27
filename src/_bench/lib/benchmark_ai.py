@@ -124,7 +124,7 @@ PROFILED = [
     ("miniMax", "g_miniMaxCalls", None),
     ("vcfRootMate", "g_vcfRootMateCalls", "getVcfRootMateSeconds"),
     ("vcfLeafMate", "g_vcfLeafMateCalls", "getVcfLeafMateSeconds"),
-    ("fbListLegal", "g_fbListLegalCalls", "getFbListLegalSeconds"),
+    ("fbListLegalStar", "g_fbListLegalStarCalls", "getFbListLegalStarSeconds"),
     ("fbListFours", "g_fbListFoursCalls", "getFbListFoursSeconds"),
     ("fbListFoulMakers", "g_fbListFoulMakersCalls", "getFbListFoulMakersSeconds"),
     ("fbEvaluate", "g_fbEvaluateCalls", "getFbEvaluateSeconds"),
@@ -132,6 +132,8 @@ PROFILED = [
     ("fbJudge", "g_fbJudgeCalls", "getFbJudgeSeconds"),
     ("fbPlace", "g_fbPlaceCalls", "getFbPlaceSeconds"),
     ("fbRemove", "g_fbRemoveCalls", "getFbRemoveSeconds"),
+    ("fbPlaceVcf", "g_fbPlaceVcfCalls", "getFbPlaceVcfSeconds"),
+    ("fbRemoveVcf", "g_fbRemoveVcfCalls", "getFbRemoveVcfSeconds"),
 ]
 
 
