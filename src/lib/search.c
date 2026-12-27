@@ -492,6 +492,8 @@ static int searchMoves(int board[BOARD_MAX][BOARD_MAX], int player, int depth, i
         bool quiet = !forcing && !danger;
         bool hopeless = canSkipQuiet && searched > 0 && optimistic <= alpha;
         if (quiet && (searched >= quietLimit || hopeless) && bestScore > -DECIDED_SCORE) {
+            // 沒搜的一般手最多估到 optimistic，上界不可低於此值
+            if (hopeless && bestScore < optimistic) bestScore = optimistic;
             // 條件只會越來越嚴，後面的一般手也不必搜
             count = keepForcing(moves, i + 1, count, player, &overline);
             continue;
